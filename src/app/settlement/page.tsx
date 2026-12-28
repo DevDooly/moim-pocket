@@ -45,7 +45,7 @@ function draft(event: TravelEvent, people: Person[]): Trip {
   return event.settlement
     ? refreshOrigins(event.settlement.data, people)
     : {
-        destination: event.location?.startsWith('http') ? '' : event.location?.slice(0, 250) || '',
+        destination: event.address?.trim() || (/^https?:/i.test(event.location || '') ? '' : event.location?.slice(0, 250) || ''),
         mode: 'fund',
         riders: people
           .filter((p) => event.rsvps.some((r) => r.memberId === p.id))
@@ -126,7 +126,7 @@ function Workspace() {
             setId(ev.id);
             setTrip(draft(ev, people));
           }
-          setTab(q.get('tab') === 'contacts' ? 2 : ev ? 0 : 1);
+          setTab(q.get('tab') === 'contacts' ? 2 : q.get('tab') === 'recommend' || !ev ? 1 : 0);
           setLoaded(true);
         },
       )
@@ -304,7 +304,7 @@ function Workspace() {
               initial={roster.filter((p) => p.isActive && (ids.includes(p.id) || historical.has(p.id))).map((p) => p.id)}
               events={events}
               select={switchEvent}
-              create={(title, location, date, participants) => {
+              create={(title, location, address, date, participants) => {
                 if (!location) {
                   setError('여행지를 입력하세요.');
                   return;
@@ -316,6 +316,7 @@ function Workspace() {
                     action: 'create_event',
                     title,
                     location,
+                    address,
                     startAt: date + 'T10:00:00+09:00',
                   });
                   const ev = { ...event, rsvps: [], transactions: [], settlement: null };

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { MapPin, ContactRound } from 'lucide-react';
-import { region, regions, suggest } from '@/lib/places';
+import { nationalSuggestions, region, regions, suggest } from '@/lib/places';
+import { useApp } from '@/components/AppContext';
+import { usePlannerOrigins } from './usePlannerOrigins';
 import { Person, TravelEvent, Profile } from '@/lib/trip';
 import { BankSelect } from '@/components/BankSelect';
 import { HomeAddress } from '@/components/HomeAddress';
@@ -71,7 +73,7 @@ export function Directory({ people, save }: { people: Person[]; save: (p: Profil
           <label>
             추천 출발지
             <select value={override} onChange={(e) => setOverride(e.target.value)}>
-              <option value="">주소 자동 인식 · {region(address) || '미인식'}</option>
+              <option value="">주소 자동 인식 · {region(address) || (address ? '카카오맵에서 조회' : '주소 없음')}</option>
               {regions.map((o) => (
                 <option key={o}>{o}</option>
               ))}
@@ -116,23 +118,22 @@ export function Planner({
   people: Person[];
   events: TravelEvent[];
   select: (id: string) => void;
-  create: (title: string, location: string, date: string, ids: string[]) => void;
+  create: (title: string, location: string, address: string, date: string, ids: string[]) => void;
   initial: string[];
 }) {
   const active = people.filter((p) => p.isActive);
   const [ids, setIds] = useState(initial.length ? initial : active.map((p) => p.id));
   const [place, setPlace] = useState('');
+  const [address, setAddress] = useState('');
+  const { currentMember } = useApp();
+  const departures = usePlannerOrigins(active, ids);
+  const { origins, loading, missing } = departures;
   const history = events.filter(
-    (e) => Date.parse(e.startAt) < Date.now() && (e.settlement?.data.destination || e.location),
+    (e) => Date.parse(e.startAt) < Date.now() && (e.settlement?.data.destination || e.location || e.address),
   );
-  const origins = people
-    .filter((p) => ids.includes(p.id))
-    .map((p) => p.contact?.region || region(p.contact?.address || ''))
-    .filter(Boolean);
-  const choices = suggest(
-    origins,
-    history.map((e) => e.settlement?.data.destination || e.location || ''),
-  );
+  const visited = history.flatMap(e => [e.location || '', e.address || '', e.settlement?.data.destination || '']);
+  const choices: { city: string; spot: string; average?: number; max?: number }[] =
+    origins.length ? suggest(origins, visited) : nationalSuggestions(visited);
   return (
     <div className="grid lg:grid-cols-[1.35fr_1fr] gap-4 items-start">
       <section className="panel space-y-4">
@@ -140,12 +141,16 @@ export function Planner({
           <MapPin />
           함께 가기 좋은 곳
         </h2>
-        <p>
-          선택한 회원의 출발지 {origins.length}/{ids.length}곳 기준입니다. 과거 일정의 장소를 제외하고
-          평균 거리와 가장 먼 사람의 거리가 짧은 순으로 추천합니다.
+        <p role="status">
+          {loading ? '카카오맵에서 회원의 출발지를 찾고 있어요…'
+            : !ids.length ? '함께 갈 회원을 선택해 주세요.'
+            : origins.length ? `선택한 ${ids.length}명 중 ${origins.length}명의 출발지를 반영했습니다. 이전 여행지를 제외하고 평균 거리와 가장 먼 사람의 거리가 짧은 순으로 추천합니다.`
+            : '출발지가 없어 이전 여행지를 제외한 전국 후보를 보여드려요. 출발지를 선택하면 가까운 순으로 바뀝니다.'}
         </p>
         <div className="flex flex-wrap gap-3">
-          {active.map((p) => (
+          {active.map((p) => {
+            const origin = departures.resolve(p);
+            return (
             <label key={p.id}>
               <input
                 type="checkbox"
@@ -154,20 +159,54 @@ export function Planner({
                   setIds(e.target.checked ? [...ids, p.id] : ids.filter((i) => i !== p.id))
                 }
               />
-              {p.name} · {p.contact?.region || region(p.contact?.address || '') || '미등록'}
+              {p.name} · {typeof origin === 'string' ? origin || (p.contact?.address && loading ? '조회 중' : '출발지 선택') : origin.label}
             </label>
-          ))}
+            );
+          })}
         </div>
-        {!origins.length && <p>회원 정보에서 집 주소를 입력하거나 가까운 출발지를 지정하세요.</p>}
-        {choices.map((c) => (
+        {departures.partial && !loading && (
+          <div className="flex items-center justify-between gap-2">
+            <p>일부 주소는 지도에서 찾지 못해 확인 가능한 지역만 반영했어요.</p>
+            <button type="button" className="shrink-0" onClick={departures.retry}>다시 조회</button>
+          </div>
+        )}
+        {!!missing.length && (
+          <div className="space-y-2 rounded-xl bg-slate-50 p-3">
+            <p>출발지를 찾지 못한 회원은 이번 추천에만 사용할 지역을 선택하세요. 회원 정보는 바뀌지 않아요.</p>
+            {missing.map(p => {
+              const selected = departures.overrides[p.id];
+              return (
+                <div className="flex flex-wrap items-end gap-2" key={p.id}>
+                  <label className="flex-1">
+                    {p.name} 출발지
+                    <select value={typeof selected === 'string' ? selected : selected ? 'device' : ''}
+                      onChange={e => departures.setOrigin(p.id, e.target.value)}>
+                      <option value="">지역 선택</option>
+                      {typeof selected === 'object' && <option disabled value="device">내 현재 위치</option>}
+                      {regions.map(r => <option key={r}>{r}</option>)}
+                    </select>
+                  </label>
+                  {currentMember?.id === p.id && (
+                    <button type="button" disabled={departures.locating} onClick={() => departures.locateMe(p.id)}>
+                      {departures.locating ? '확인 중…' : '내 현재 위치 사용'}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {departures.message && <p role="alert">{departures.message}</p>}
+          </div>
+        )}
+        {!loading && !!ids.length && !choices.length && <p>이전 여행지를 제외하면 남은 후보가 없어요. 여행지를 직접 검색해 주세요.</p>}
+        {!loading && !!ids.length && choices.map((c) => (
           <div className="flex justify-between items-center border-t pt-3 gap-2" key={c.city}>
             <div>
               <strong>
                 {c.city} · {c.spot}
               </strong>
-              <p>
+              {c.average !== undefined && <p>
                 편도 직선거리 약 {c.average} km · 최장 {c.max} km
-              </p>
+              </p>}
               <a
                 href={'https://map.naver.com/p/search/' + encodeURIComponent(c.city + ' ' + c.spot)}
                 target="_blank"
@@ -176,12 +215,16 @@ export function Planner({
                 지도 보기 ↗
               </a>
             </div>
-            <button onClick={() => setPlace(c.city + ' ' + c.spot)}>
+            <button type="button" onClick={() => {
+              const next = c.city + ' ' + c.spot;
+              if (place !== next) setAddress('');
+              setPlace(next);
+            }}>
               {place === c.city + ' ' + c.spot ? '선택됨' : '선택'}
             </button>
           </div>
         ))}
-        <p>시·군 중심 기준 추정치입니다. 실제 주행거리와 다르며 도로·선박 경로는 반영하지 않습니다.</p>
+        <p>출발 지역을 직접 지정하면 우선 적용합니다. 그 외에는 기본 주소를 카카오맵에서 조회합니다. 추천 거리는 대략적인 직선거리이며 정산에는 실제 도로 거리를 사용합니다.</p>
       </section>
       <div className="space-y-4">
         <form
@@ -192,6 +235,7 @@ export function Planner({
             create(
               String(f.get('title')).trim() || place.trim(),
               place.trim(),
+              address.trim(),
               String(f.get('date')),
               ids,
             );
@@ -204,11 +248,15 @@ export function Planner({
               required
               pattern=".*\S.*"
               maxLength={250}
-              placeholder="여행지 주소 또는 장소명"
+              placeholder="예) 가평 자라섬"
               value={place}
               onChange={(e) => setPlace(e.target.value)}
             />
           </label>
+          <HomeAddress purpose="destination" place={place} value={address} onChange={next => {
+            setAddress(next);
+            if (next && !place.trim()) setPlace(next);
+          }} />
           <label>
             일정 이름
             <input name="title" placeholder="비워 두면 여행지로 등록" />
@@ -228,7 +276,8 @@ export function Planner({
           {!history.length && <p>장소가 있는 지난 일정이 없습니다.</p>}
           {history.map((e) => (
             <div className="trip-line" key={e.id}>
-              <strong>{e.settlement?.data.destination || e.location}</strong>
+              <strong>{e.location || e.settlement?.data.destination || e.address}</strong>
+              {e.address && e.address !== e.location && <p>{e.address}</p>}
               <p>
                 {new Date(e.startAt).toLocaleDateString('ko-KR')} · {e.title}
               </p>

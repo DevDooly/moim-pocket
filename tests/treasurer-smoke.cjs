@@ -41,11 +41,18 @@ function client(origin, jar = new Map()) {
     const raw = await res.text();
     assert(!/"(?:pinHash|credential|pin|temporaryUntil)"\s*:|v1:[a-f0-9]{32}:/i.test(raw),
       label + ' exposed credentials');
+    const data = JSON.parse(raw);
     if (!res.ok || body || ['settings', 'auth', 'bootstrap'].includes(path)) {
-      assert(!/"(?:realName|contact|phone|vehicle|address|holder|account)"\s*:/.test(raw),
+      const visible = path === 'bootstrap' && res.ok ? JSON.stringify(data, function (key, value) {
+        if (key === 'address' && (value === null || typeof value === 'string') &&
+          (this === data.summary?.upcomingEvent || data.summary?.recentTransactions?.some(tx => this === tx.event)))
+          return undefined;
+        return value;
+      }) : raw;
+      assert(!/"(?:realName|contact|phone|vehicle|address|holder|account)"\s*:/.test(visible),
         label + ' exposed private fields');
     }
-    return JSON.parse(raw);
+    return data;
   }
   return {
     get: (path, status) => call(path, null, status),

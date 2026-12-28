@@ -91,6 +91,7 @@ export type TravelEvent = {
   title: string;
   startAt: string;
   location: string | null;
+  address?: string | null;
   rsvps: { memberId: string }[];
   transactions: { description: string; amount: number }[];
   settlement: { data: Trip; version: number } | null;

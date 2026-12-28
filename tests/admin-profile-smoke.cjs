@@ -35,11 +35,18 @@ function client(origin) {
     const raw = await res.text();
     assert(!/"(?:pinHash|credential|password|pin|temporaryPin|temporaryUntil)"\s*:|v1:[a-f0-9]{32}:/i.test(raw),
       action + ' exposed credentials');
+    const data = JSON.parse(raw);
     if (!res.ok || path === 'bootstrap' || path === 'settings' || path === 'auth') {
-      assert(!/"(?:realName|contact|phone|address|account|holder|vehicle)"\s*:/.test(raw),
+      const visible = path === 'bootstrap' && res.ok ? JSON.stringify(data, function (key, value) {
+        if (key === 'address' && (value === null || typeof value === 'string') &&
+          (this === data.summary?.upcomingEvent || data.summary?.recentTransactions?.some(tx => this === tx.event)))
+          return undefined;
+        return value;
+      }) : raw;
+      assert(!/"(?:realName|contact|phone|address|account|holder|vehicle)"\s*:/.test(visible),
         action + ' exposed private fields');
     }
-    return JSON.parse(raw);
+    return data;
   }
   return {
     get: (path, status) => call(path, null, status),

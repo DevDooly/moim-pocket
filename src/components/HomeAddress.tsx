@@ -13,12 +13,12 @@ type Result = {
 };
 type Results = { results: Result[]; hasMore: boolean; page: number };
 
-function SearchDialog({ choose, close }: { choose: (address: string) => void; close: () => void }) {
+function SearchDialog({ choose, close, initial }: { choose: (address: string) => void; close: () => void; initial: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const request = useRef<AbortController | null>(null);
-  const [term, setTerm] = useState('');
+  const [term, setTerm] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [data, setData] = useState<Results | null>(null);
@@ -139,7 +139,14 @@ function SearchDialog({ choose, close }: { choose: (address: string) => void; cl
   );
 }
 
-export function HomeAddress({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+export function HomeAddress({ value, onChange, purpose = 'home', place = '' }: {
+  value: string;
+  onChange: (value: string) => void;
+  purpose?: 'home' | 'destination';
+  place?: string;
+}) {
+  const destination = purpose === 'destination';
+  const label = destination ? '여행지 주소' : '집 주소';
   const [open, setOpen] = useState(false);
   const [manual, setManual] = useState(false);
   const id = useId();
@@ -152,7 +159,7 @@ export function HomeAddress({ value, onChange }: { value: string; onChange: (val
   return (
     <div className="min-w-0">
       <div className="flex items-center justify-between gap-2">
-        <label className="text-sm font-semibold text-slate-700" htmlFor={id}>집 주소</label>
+        <label className="text-sm font-semibold text-slate-700" htmlFor={id}>{label}</label>
         <div className="flex items-center gap-2">
           {value && <button type="button" className="text-xs font-medium text-slate-500" onClick={() => { onChange(''); setManual(false); }}>지우기</button>}
           {!manual && <button type="button" className="text-xs font-semibold text-blue-700" onClick={() => setManual(true)}>{value ? '직접 수정' : '직접 입력'}</button>}
@@ -165,16 +172,19 @@ export function HomeAddress({ value, onChange }: { value: string; onChange: (val
             onChange={event => onChange(event.target.value)} placeholder="도로명과 건물번호 또는 지번" />
         ) : <input type="hidden" name="address" value={value} />}
         <button type="button" ref={trigger} id={manual ? undefined : id}
-          aria-haspopup="dialog" aria-label={value ? '집 주소 변경 검색' : '집 주소 검색'}
+          aria-haspopup="dialog" aria-label={label + (value ? ' 변경 검색' : ' 검색')}
           className={'flex min-h-12 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-left text-sm font-semibold text-slate-800 hover:border-slate-400 ' + (manual ? 'shrink-0' : 'w-full')}
           onClick={() => setOpen(true)}>
           <Search size={17} className="shrink-0" />
-          {!manual && <span className="min-w-0 flex-1 break-words">{value || '카카오로 주소 검색'}</span>}
+          {!manual && <span className="min-w-0 flex-1 break-words">{value || (destination ? '카카오맵에서 여행지 주소 검색' : '카카오로 주소 검색')}</span>}
           {manual ? '검색' : value ? <span className="shrink-0 text-xs text-blue-700">다시 검색</span> : <ChevronRight size={16} />}
         </button>
       </div>
-      <p className="mt-1.5 text-xs leading-5 text-slate-500">주행거리 조회 시 주소를 카카오로 전송해요. 동·호수는 생략해도 돼요.</p>
-      {open && <SearchDialog choose={address => { onChange(address); setManual(false); close(); }} close={close} />}
+      <p className="mt-1.5 text-xs leading-5 text-slate-500">{destination
+        ? '여행지 주소는 모임에 공개되며 자차 왕복 거리 계산에 사용해요.'
+        : '여행지 추천과 주행거리 조회 시 기본 주소를 카카오로 전송해요. 동·호수는 생략해도 돼요.'}</p>
+      {open && <SearchDialog initial={destination && !/^https?:/i.test(place) ? place.trim().slice(0, 100) : ''}
+        choose={address => { onChange(address); setManual(false); close(); }} close={close} />}
     </div>
   );
 }

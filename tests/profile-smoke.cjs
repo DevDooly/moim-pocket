@@ -125,7 +125,18 @@ async function main() {
   }
   for (const path of ['bootstrap', 'settings', 'ledger', 'board', 'polls', 'schedule', 'gallery']) {
     const shared = await b.get(path);
-    assert(!/"(?:realName|phone|address|vehicle|holder|account|contact)"\s*:/.test(JSON.stringify(shared)),
+    // Only the event itself may have a destination address, never an attendee or uploader.
+    const events = new Set([
+      ...(shared.events ?? []), shared.summary?.upcomingEvent,
+      ...(shared.summary?.recentTransactions ?? []).map(tx => tx.event),
+      ...(shared.transactions ?? []).map(tx => tx.event),
+      ...(shared.albums ?? []).map(album => album.event),
+    ]);
+    const visible = JSON.stringify(shared, function (key, value) {
+      return key === 'address' && events.has(this) && (value === null || typeof value === 'string')
+        ? undefined : value;
+    });
+    assert(!/"(?:realName|phone|address|vehicle|holder|account|contact)"\s*:/.test(visible),
       path + ' included contact fields');
   }
   console.log('PASS registration, read/write isolation, shared routes and version conflicts');

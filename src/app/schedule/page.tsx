@@ -8,7 +8,6 @@ import {
   Plus,
   MapPin,
   ExternalLink,
-  Users,
   Calculator,
   Trash2,
   X,
@@ -16,12 +15,27 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { useApp } from '@/components/AppContext';
+import { HomeAddress } from '@/components/HomeAddress';
+
+function mapLink(location: string | null) {
+  if (!location || !/^https?:\/\//i.test(location)) return null;
+  try {
+    const url = new URL(location);
+    if (url.username || url.password || url.port) return null;
+    const allowed = ['map.kakao.com', 'm.map.kakao.com', 'place.map.kakao.com', 'kko.kakao.com',
+      'map.naver.com', 'm.map.naver.com', 'place.naver.com', 'm.place.naver.com', 'naver.me'];
+    return allowed.includes(url.hostname) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function SchedulePage() {
   const { currentMember, isAdmin } = useApp();
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
   const [events, setEvents] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   // 월간 캘린더 기준 연/월
   const [calDate, setCalDate] = useState(() => new Date());
@@ -32,14 +46,22 @@ export default function SchedulePage() {
   const [startAt, setStartAt] = useState('');
   const [endAt, setEndAt] = useState('');
   const [location, setLocation] = useState('');
+  const [address, setAddress] = useState('');
   const [description, setDescription] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [createError, setCreateError] = useState('');
 
   const fetchSchedule = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const res = await fetch('/api/schedule', { cache: 'no-store' });
+      if (!res.ok) throw new Error();
       const data = await res.json();
       setEvents(data.events || []);
+    } catch {
+      setEvents([]);
+      setLoadError('일정을 불러오지 못했습니다.');
     } finally {
       setLoading(false);
     }
@@ -64,28 +86,44 @@ export default function SchedulePage() {
     fetchSchedule();
   };
 
+  const closeCreate = () => {
+    setShowCreateModal(false);
+    setTitle('');
+    setStartAt('');
+    setEndAt('');
+    setLocation('');
+    setAddress('');
+    setDescription('');
+    setCreateError('');
+  };
+
   const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch('/api/schedule', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'create_event',
-        title,
-        startAt,
-        endAt: endAt || null,
-        location,
-        description,
-      }),
-    });
-    if (res.ok) {
-      setShowCreateModal(false);
-      setTitle('');
-      setStartAt('');
-      setEndAt('');
-      setLocation('');
-      setDescription('');
-      fetchSchedule();
+    if (saving) return;
+    setSaving(true);
+    setCreateError('');
+    try {
+      const res = await fetch('/api/schedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create_event', title, location, address: address.trim() || null, description,
+          startAt: new Date(startAt).toISOString(),
+          endAt: endAt ? new Date(endAt).toISOString() : null,
+        }),
+      });
+      if (!res.ok) {
+        const result = await res.json().catch(() => null);
+        setCreateError(result?.error || '일정을 등록하지 못했습니다. 입력 내용을 확인해 주세요.');
+        return;
+      }
+      setCalDate(new Date(startAt));
+      closeCreate();
+      void fetchSchedule();
+    } catch {
+      setCreateError('일정을 등록하지 못했습니다. 연결을 확인하고 다시 시도해 주세요.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -212,13 +250,14 @@ export default function SchedulePage() {
                   <span className="font-bold text-slate-700 text-[11px] sm:text-xs">{day}</span>
                   <div className="space-y-1 overflow-hidden">
                     {dayEvents.map((ev) => (
-                      <div
+                      <a
                         key={ev.id}
-                        className="px-1.5 py-0.5 rounded bg-slate-900 text-[#FEE500] text-[9px] sm:text-[11px] font-bold truncate"
-                        title={ev.title}
+                        href={'#event-' + ev.id}
+                        className="block px-1.5 py-0.5 rounded bg-slate-900 text-[#FEE500] text-[9px] sm:text-[11px] font-bold truncate"
+                        title={[ev.title, ev.address].filter(Boolean).join(' · ')}
                       >
                         {ev.title}
-                      </div>
+                      </a>
                     ))}
                   </div>
                 </div>
@@ -246,13 +285,13 @@ export default function SchedulePage() {
           const attendeeCount = Math.max(attendList.length, 1);
           const perPersonCost = Math.round(totalEventExpense / attendeeCount);
 
-          const isMapLink =
-            ev.location?.startsWith('http://') || ev.location?.startsWith('https://');
+          const locationLink = mapLink(ev.location);
 
           return (
             <div
               key={ev.id}
-              className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3"
+              id={'event-' + ev.id}
+              className="scroll-mt-24 min-w-0 bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3 target:ring-2 target:ring-amber-300"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -284,22 +323,27 @@ export default function SchedulePage() {
                 <p className="text-xs text-slate-600 leading-relaxed">{ev.description}</p>
               )}
 
-              {ev.location && (
-                <div className="flex items-center gap-1.5 text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl">
-                  <MapPin className="w-4 h-4 text-rose-500 shrink-0" />
-                  {isMapLink ? (
-                    <a
-                      href={ev.location}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-sky-600 font-bold underline inline-flex items-center gap-1 truncate"
-                    >
-                      <span>{ev.location}</span>
-                      <ExternalLink className="w-3 h-3 shrink-0" />
-                    </a>
-                  ) : (
-                    <span className="font-medium">{ev.location}</span>
-                  )}
+              {(ev.location || ev.address) && (
+                <div className="flex items-start gap-2 text-xs leading-5 text-slate-600 bg-slate-50 px-3 py-2 rounded-xl">
+                  <MapPin className="mt-0.5 w-4 h-4 text-rose-500 shrink-0" />
+                  <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                    {locationLink ? (
+                      <a href={locationLink} target="_blank" rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-bold text-sky-700 underline">
+                        여행지 지도 링크 <ExternalLink className="w-3 h-3" />
+                      </a>
+                    ) : ev.location && <p className="font-bold text-slate-800">{ev.location}</p>}
+                    {ev.address && (
+                      <div>
+                        <p>{ev.address}</p>
+                        <a href={'https://map.kakao.com/link/search/' + encodeURIComponent(ev.address)}
+                          target="_blank" rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 py-1 font-bold text-blue-700">
+                          카카오맵에서 보기 <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -397,7 +441,13 @@ export default function SchedulePage() {
           );
         })}
 
-        {!loading && events.length === 0 && (
+        {loadError && (
+          <div role="alert" className="rounded-2xl bg-white p-5 text-sm text-slate-700">
+            {loadError}
+            <button className="ml-2 font-bold text-blue-700" onClick={fetchSchedule}>다시 시도</button>
+          </div>
+        )}
+        {!loading && !loadError && events.length === 0 && (
           <div className="bg-white rounded-2xl p-8 text-center text-xs text-slate-400">
             등록된 모임 일정이 없습니다. 우측 상단 버튼으로 새 일정을 등록해보세요!
           </div>
@@ -407,91 +457,105 @@ export default function SchedulePage() {
       {/* 일정 등록 모달 */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="new-event-title"
+            className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain bg-white rounded-3xl max-w-md min-w-0 w-full p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-extrabold text-base text-slate-900">새 모임 일정 등록</h3>
+              <h3 id="new-event-title" className="font-extrabold text-base text-slate-900">새 모임 일정 등록</h3>
               <button
-                onClick={() => setShowCreateModal(false)}
+                aria-label="일정 등록 닫기"
+                disabled={saving}
+                onClick={closeCreate}
                 className="p-1 rounded-full hover:bg-slate-100"
               >
                 <X className="w-5 h-5 text-slate-400" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateEvent} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold text-slate-600 mb-1">일정 제목</label>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="예: 2026 여름 가평 글램핑 여행"
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200"
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
+            <form onSubmit={handleCreateEvent} className="text-sm">
+              <fieldset disabled={saving} className="space-y-3 min-w-0">
                 <div>
-                  <label className="block font-bold text-slate-600 mb-1">시작 일시</label>
+                  <label htmlFor="event-title" className="block font-bold text-slate-600 mb-1">일정 제목</label>
                   <input
-                    type="datetime-local"
-                    value={startAt}
-                    onChange={(e) => setStartAt(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                    id="event-title"
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="여름 가평 글램핑 여행"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200"
                     required
                   />
                 </div>
+
+                <div className="grid gap-3">
+                  <div className="min-w-0">
+                    <label htmlFor="event-start" className="block font-bold text-slate-600 mb-1">시작 일시</label>
+                    <input
+                      id="event-start"
+                      type="datetime-local"
+                      value={startAt}
+                      onChange={(e) => setStartAt(e.target.value)}
+                      className="min-w-0 w-full px-3 py-2 rounded-xl border border-slate-200"
+                      required
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label htmlFor="event-end" className="block font-bold text-slate-600 mb-1">종료 일시 (선택)</label>
+                    <input
+                      id="event-end"
+                      type="datetime-local"
+                      min={startAt || undefined}
+                      value={endAt}
+                      onChange={(e) => setEndAt(e.target.value)}
+                      className="min-w-0 w-full px-3 py-2 rounded-xl border border-slate-200"
+                    />
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block font-bold text-slate-600 mb-1">종료 일시 (선택)</label>
+                  <label htmlFor="event-location" className="block font-bold text-slate-600 mb-1">
+                    여행지 (선택)
+                  </label>
                   <input
-                    type="datetime-local"
-                    value={endAt}
-                    onChange={(e) => setEndAt(e.target.value)}
+                    id="event-location"
+                    type="text"
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder="장소 이름 또는 네이버·카카오 지도 링크"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200"
                   />
                 </div>
-              </div>
 
-              <div>
-                <label className="block font-bold text-slate-600 mb-1">
-                  장소 또는 네이버/카카오 지도 링크
-                </label>
-                <input
-                  type="text"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  placeholder="예: https://map.kakao.com/... 또는 강남역 11번 출구"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                />
-              </div>
+                <HomeAddress value={address} onChange={setAddress} purpose="destination" place={location} />
 
-              <div>
-                <label className="block font-bold text-slate-600 mb-1">상세 설명</label>
-                <textarea
-                  rows={3}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="준비물, 회비 지원 안내 등"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                />
-              </div>
+                <div>
+                  <label htmlFor="event-description" className="block font-bold text-slate-600 mb-1">상세 설명</label>
+                  <textarea
+                    id="event-description"
+                    rows={3}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="준비물, 회비 지원 안내 등"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
 
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold"
-                >
-                  취소
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-slate-900 text-[#FEE500] font-extrabold"
-                >
-                  등록하기
-                </button>
-              </div>
+                {createError && <p role="alert" className="text-sm font-medium text-rose-700">{createError}</p>}
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={closeCreate}
+                    className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold"
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 rounded-xl bg-slate-900 text-[#FEE500] font-extrabold"
+                  >
+                    {saving ? '등록 중…' : '등록하기'}
+                  </button>
+                </div>
+              </fieldset>
             </form>
           </div>
         </div>

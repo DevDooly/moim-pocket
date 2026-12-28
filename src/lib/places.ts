@@ -151,11 +151,34 @@ export function region(address: string) {
   );
 }
 
-export function suggest(origins: string[], history: string[]) {
-  const points = origins.map((o) => centres[o]).filter((p) => Array.isArray(p));
-  if (!points.length) return [];
+export type OriginPoint = { lat: number; lng: number; label: string };
+
+function unvisited(history: string[]) {
   return Object.entries(spots)
-    .filter(([city, spot]) => !history.some((h) => h.includes(city) || h.includes(spot)))
+    .filter(([city, spot]) => !history.some((h) => h.includes(city) || h.includes(spot)));
+}
+
+export function nationalSuggestions(history: string[]) {
+  // Show a range of regions without inventing a departure point or distance.
+  const available = unvisited(history);
+  const count = Math.min(available.length, 6);
+  return Array.from({ length: count }, (_, i) => {
+    const [city, spot] = available[Math.floor(i * available.length / count)];
+    return { city, spot };
+  });
+}
+
+export function suggest(origins: (string | OriginPoint)[], history: string[]) {
+  const points: [number, number][] = [];
+  for (const origin of origins) {
+    if (typeof origin === 'string') {
+      if (Array.isArray(centres[origin])) points.push(centres[origin]);
+    } else if (Number.isFinite(origin.lat) && Number.isFinite(origin.lng)) {
+      points.push([origin.lat, origin.lng]);
+    }
+  }
+  if (!points.length) return [];
+  return unvisited(history)
     .map(([city, spot]) => {
       const [lat, lng] = centres[city];
       const distances = points.map(([a, b]) =>

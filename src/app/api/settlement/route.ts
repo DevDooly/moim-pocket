@@ -27,6 +27,7 @@ export async function GET(req: NextRequest) {
         title: true,
         startAt: true,
         location: true,
+        address: true,
         rsvps: { where: { status: 'ATTEND', member: { treasurerFor: null } }, select: { memberId: true } },
         transactions: { where: { type: 'EXPENSE' }, select: { amount: true, description: true } },
         settlement: { select: { data: true, version: true } },
