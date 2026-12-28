@@ -60,7 +60,7 @@ function client(origin, jar = new Map()) {
 }
 
 const login = ({ id, pin }) => ({ action: 'login', memberId: id, pin });
-const link = ({ id, pin }) => ({ action: 'link_treasurer', memberId: id, pin });
+const link = ({ id }) => ({ action: 'link_treasurer', memberId: id });
 const unlink = { action: 'unlink_treasurer' };
 const elevate = { action: 'verify_admin', pin: ADMIN_PIN };
 const group = { action: 'verify_group', pin: GROUP_PIN };
@@ -116,15 +116,18 @@ async function main() {
   assert(initial.treasurerMemberId === null, 'Fixture needs an unlinked treasurer');
 
   const a = await register(origin), b = await register(origin), inactive = await register(origin);
+  await other.post('settings', link(a), 403);
   await a.user.post('settings', link(a), 403);
   await a.user.post('auth', elevate, 403);
   await admin.post('settings', deactivate(inactive));
   await inactive.user.get('profile', 403);
   await admin.post('settings', link(inactive), rejected);
   await admin.post('settings', link(original), rejected);
-  await admin.post('settings', { ...link(a), pin: freshPin() }, rejected);
+  await admin.post('settings', { action: 'link_treasurer' }, 400);
+  await admin.post('settings', link({ id: 'missing-' + randomBytes(5).toString('hex') }), rejected);
+  await admin.post('settings', { ...link(a), pin: a.pin }, 400);
   assert((await admin.get('settings')).treasurerMemberId === null, 'Rejected link changed the mapping');
-  console.log('PASS access checks, inactive account and incorrect PIN rejection');
+  console.log('PASS access checks, missing or ineligible member and unexpected PIN rejection');
 
   await admin.rotate('settings', link(a));
   const linked = await checkMode(admin, a, true);
@@ -138,6 +141,7 @@ async function main() {
   await admin.post('settings', deactivate(original), rejected);
   await admin.post('settings', deactivate(a), rejected);
   await other.post('auth', group);
+  await other.post('settings', link(b), 403);
   const roster = await other.get('bootstrap');
   assert(!('treasurerMemberId' in roster) && [original, a, b].every(p => roster.members.some(m => m.id === p.id)),
     'Group-only login choices are incomplete or disclose the treasurer mapping');
@@ -145,10 +149,9 @@ async function main() {
   await checkMode(other, a, true);
   await admin.rotate('auth', { action: 'logout' });
   await checkMode(admin, a, false, true);
+  await admin.post('settings', link(b), 403);
   await admin.post('auth', { ...elevate, pin: freshPin() }, 401);
   await admin.get('settlement', 403);
-  await admin.rotate('auth', elevate);
-  await checkMode(admin, a, true);
   await admin.rotate('auth', { action: 'logout_member' });
   await admin.get('profile', 403);
   await admin.post('profile', login(a));
@@ -156,7 +159,7 @@ async function main() {
   await admin.rotate('auth', elevate);
   console.log('PASS linked treasurer login, member mode, personal PIN login and session rotation');
 
-  await admin.post('settings', { ...link(b), pin: a.pin }, rejected);
+  await admin.post('settings', { ...link(b), pin: b.pin }, 400);
   assert((await admin.get('settings')).treasurerMemberId === a.id, 'Failed replacement lost existing link');
   await admin.rotate('settings', link(b));
   assert((await checkMode(admin, b, true)).treasurerMemberId === b.id, 'Replacement not applied');
@@ -165,10 +168,23 @@ async function main() {
   await other.post('profile', login(a));
   await checkMode(other, a, false, false);
   await other.post('auth', elevate, 403);
+  const nickname = 'nopin-' + randomBytes(5).toString('hex');
+  const { member } = await admin.post('settings', { action: 'add_member', name: nickname });
+  assert(member.isActive && member.role === 'MEMBER', 'Expected an active member without a PIN');
+  const noPin = { id: member.id, nickname, contact: {} };
+  await admin.rotate('settings', link(noPin));
+  const replacement = await checkMode(admin, noPin, true, true);
+  assert(replacement.treasurerMemberId === noPin.id, 'Could not link a member without a PIN');
+  await admin.rotate('auth', { action: 'logout' });
+  await checkMode(admin, noPin, false, true);
+  await admin.post('settings', link(a), 403);
+  await admin.rotate('auth', elevate);
+  await checkMode(admin, noPin, true, true);
   await admin.rotate('settings', unlink);
   const restored = await checkMode(admin, original, true);
   assert(restored.treasurerMemberId === null && restored.members.some(m => m.id === original.id),
     'Unlink did not restore the original treasurer');
+  console.log('PASS PIN-less member replacement, mode switching, treasurer reauthentication and unlink');
   await other.post('auth', { action: 'logout_member' });
   await other.post('profile', login(b));
   await checkMode(other, b, false, false);

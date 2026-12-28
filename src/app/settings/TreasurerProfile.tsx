@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { Link2, ShieldCheck } from 'lucide-react';
 import { useApp, type Member } from '@/components/AppContext';
 import {
-  inputClass, NewPinFields, PinField, ProfileFields, readNewPin, readProfile, requestProfile, submitClass,
+  inputClass, NewPinFields, ProfileFields, readNewPin, readProfile, requestProfile, submitClass,
   type PrivateContact,
 } from '@/components/ProfileFields';
 
@@ -39,16 +39,16 @@ export function TreasurerProfile({ members, linkedId }: { members: Member[]; lin
     if (busy) return;
     if (!event && !confirm('회원 연결을 끊으면 총무 계정과 개인 회원이 별도로 표시됩니다. 두 계정의 기록은 유지됩니다.')) return;
     const form = event?.currentTarget;
-    const data = form && new FormData(form);
     setBusy(true);
     setError('');
     try {
-      if (data && contact) {
+      if (form && contact) {
+        const data = new FormData(form);
         await requestProfile({ action: 'register_treasurer', ...readProfile(data), pin: readNewPin(data) });
       } else {
         const res = await fetch('/api/settings', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data ? { action: 'link_treasurer', memberId: target, pin: data.get('pin') }
+          body: JSON.stringify(form ? { action: 'link_treasurer', memberId: target }
             : { action: 'unlink_treasurer' }),
         });
         if (!res.ok) throw new Error((await res.json()).error || '연결을 변경하지 못했어요.');
@@ -101,9 +101,8 @@ export function TreasurerProfile({ members, linkedId }: { members: Member[]; lin
                 </select>
               </label>
               {target && <div className="space-y-2" key={target}>
-                <PinField label="선택한 본인 회원의 개인 PIN" name="pin" />
-                <p className="text-xs leading-5 text-slate-500">연결할 때 한 번만 확인합니다. 총무 모드를 다시 켤 때는 총무 코드가 필요합니다.</p>
-                <button type="submit" className={submitClass}>{busy ? '확인 중…' : linkedId ? '연결 변경' : '내 회원 연결'}</button>
+                <p className="text-xs leading-5 text-slate-500">총무 모드를 끄면 선택한 회원으로 활동합니다. 본인 닉네임이 맞는지 확인하세요.</p>
+                <button type="submit" className={submitClass}>{busy ? '연결 중…' : linkedId ? '연결 변경' : '내 회원 연결'}</button>
               </div>}
             </>
           )}

@@ -1,14 +1,11 @@
 import type { NextRequest } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import {
-  allowAttempt, clearAttempts, forbidden, identity, isAdmin, newSession, privateJson, revokeMember, tooMany,
-} from './admin';
-import { verifyPin } from './member-pin';
+import { forbidden, identity, isAdmin, newSession, privateJson, revokeMember } from './admin';
 import { prisma } from './prisma';
 
 const action = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('link_treasurer'), memberId: z.string().min(1).max(100), pin: z.string().regex(/^\d{6}$/) }).strict(),
+  z.object({ action: z.literal('link_treasurer'), memberId: z.string().trim().min(1).max(100) }).strict(),
   z.object({ action: z.literal('unlink_treasurer') }).strict(),
 ]);
 const conflict = () => privateJson({ error: '연결 상태가 바뀌었어요. 새로고침 후 다시 시도하세요.' }, 409);
@@ -18,27 +15,11 @@ export async function changeTreasurer(req: NextRequest, input: unknown) {
   const adminId = me?.adminId;
   if (!adminId || !isAdmin(req)) return forbidden();
   const parsed = action.safeParse(input);
-  if (!parsed.success) return privateJson({ error: '회원과 개인 PIN을 확인하세요.' }, 400);
+  if (!parsed.success) return privateJson({ error: '연결할 회원을 확인하세요.' }, 400);
   const cmd = parsed.data;
   const previous = me.id === adminId ? null : me.id;
   const memberId = cmd.action === 'link_treasurer' ? cmd.memberId : null;
   if (memberId === previous) return conflict();
-  let verifiedHash: string | null = null;
-  if (cmd.action === 'link_treasurer') {
-    const bucket = 'member:' + cmd.memberId;
-    if (!allowAttempt(bucket)) return tooMany();
-    const account = await prisma.memberCredential.findFirst({
-      where: {
-        memberId: cmd.memberId, temporaryUntil: null,
-        member: { role: 'MEMBER', isActive: true, treasurerOf: null },
-      },
-      select: { pinHash: true },
-    });
-    if (!account?.pinHash || !(await verifyPin(cmd.pin, account.pinHash)))
-      return privateJson({ error: '본인의 활성 회원 계정과 개인 PIN을 확인하세요. 임시 PIN은 먼저 변경해야 합니다.' }, 401);
-    verifiedHash = account.pinHash;
-    clearAttempts(bucket);
-  }
 
   try {
     const saved = await prisma.$transaction(async tx => {
@@ -49,10 +30,8 @@ export async function changeTreasurer(req: NextRequest, input: unknown) {
       if (!admin || (admin.treasurerFor?.memberId ?? null) !== previous) return false;
       if (memberId) {
         const target = await tx.member.findFirst({
-          where: {
-            id: memberId, role: 'MEMBER', isActive: true, treasurerOf: null,
-            credential: { pinHash: verifiedHash, temporaryUntil: null },
-          }, select: { id: true },
+          where: { id: memberId, role: 'MEMBER', isActive: true, treasurerOf: null },
+          select: { id: true },
         });
         if (!target) return false;
       }
