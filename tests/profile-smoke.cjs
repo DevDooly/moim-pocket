@@ -14,16 +14,18 @@ function pin() {
   return value;
 }
 
-function fixture(n) {
+function fixture(n, useRealName = false) {
+  const realName = '테스트이름' + suffix + n;
   return {
-    nickname: 'test-' + suffix + '-' + n, realName: '비공개이름' + n,
+    nickname: useRealName ? realName : 'test-' + suffix + '-' + n, realName,
     address: '비공개주소 ' + suffix + n, region: '', phone: '010-0000-200' + n,
     bank: '비공개은행' + n, holder: '비공개예금주' + n, account: '000-000-00000' + n,
     vehicle: n === 2 ? '' : '비공개차종' + n,
   };
 }
-const first = fixture(1), second = fixture(2), edited = fixture(3);
-const secrets = [first, second, edited].flatMap(({ nickname, region, ...fields }) => Object.values(fields)).filter(Boolean);
+const first = fixture(1), second = fixture(2, true), edited = fixture(3, true);
+const secrets = [first, second, edited].flatMap(({ nickname, region, realName, ...fields }) =>
+  [realName === nickname ? '' : realName, ...Object.values(fields)]).filter(Boolean);
 
 function localOrigin() {
   assert(TEST_COPY === 'yes', 'Refusing to change data without TEST_COPY=yes');
@@ -115,6 +117,12 @@ async function main() {
   await a.post({ ...update, ...first }, 409);
   checkProfile(await a.get('profile'), edited);
   checkProfile(await b.get('profile'), second);
+  const names = (await admin.get('bootstrap')).members;
+  for (const [member, profile] of [[pa.member, edited], [pb.member, second]]) {
+    const entry = names.find(m => m.id === member.id);
+    assert(entry?.name === profile.realName, 'Registration and edits must allow real names as nicknames');
+    assert(!('realName' in entry || 'contact' in entry), 'Group roster exposed private fields');
+  }
   for (const path of ['bootstrap', 'settings', 'ledger', 'board', 'polls', 'schedule', 'gallery']) {
     const shared = await b.get(path);
     assert(!/"(?:realName|phone|address|vehicle|holder|account|contact)"\s*:/.test(JSON.stringify(shared)),

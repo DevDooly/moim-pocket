@@ -1,37 +1,70 @@
 'use client';
 
-import { useState } from 'react';
-import { cars } from '@/lib/vehicles';
+import { useRef, useState } from 'react';
+import { CarFront, Search } from 'lucide-react';
+import { fuelUnit, resolveVehicle, vehicleLabel, vehiclePreset } from '@/lib/vehicles';
+import { VehicleDialog } from './VehicleDialog';
 
-export function VehicleSelect({ initial = '', className }: { initial?: string; className?: string }) {
-  const known = cars.some(([model]) => model === initial);
-  const [selection, setSelection] = useState(initial && !known ? 'custom' : initial);
-  const [custom, setCustom] = useState(known ? '' : initial);
-  const manual = selection === 'custom';
+type Props = {
+  initial?: string;
+  className?: string;
+  onSelect?: (value: string) => void;
+};
+
+export function VehicleSelect({ initial = '', className, onSelect }: Props) {
+  const [saved, setSaved] = useState(initial);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const value = onSelect ? initial : saved;
+  const selected = resolveVehicle(value);
+  const preset = vehiclePreset(value);
+  const manual = editing || (!!value && !preset);
+  const label = selected ? vehicleLabel(selected.spec,selected.year) : value;
+
+  function update(next: string) {
+    if (onSelect) onSelect(next);
+    else setSaved(next);
+  }
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
 
   return (
     <div className="min-w-0 space-y-2">
-      <label className="block text-sm font-semibold text-slate-700">
-        차종 <span className="text-xs font-normal text-slate-500">선택</span>
-        <select name={manual ? undefined : 'vehicle'} value={selection} className={className}
-          onChange={event => setSelection(event.target.value)}>
-          <option value="">차량 없음 · 미등록</option>
-          <option value="custom">직접 입력</option>
-          <optgroup label="공인 연비·전비 등록 차종">
-            {cars.map(([model]) => <option key={model} value={model}>{model}</option>)}
-          </optgroup>
-        </select>
-      </label>
-      {manual && (
+      {!onSelect && <input type="hidden" name="vehicle" value={value} />}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-slate-700">
+        <span>차종 {!onSelect && <span className="text-xs font-normal text-slate-500">선택 사항</span>}</span>
+        <div className="flex gap-3 text-xs">
+          {(value || manual) && <button type="button" className="text-slate-500" onClick={() => {setEditing(false);update('');}}>차량 지우기</button>}
+          {!manual && <button type="button" className="text-blue-700" onClick={() => {setEditing(true);update(label);}}>직접 입력</button>}
+        </div>
+      </div>
+      <button type="button" aria-haspopup="dialog" ref={trigger} onClick={() => setOpen(true)}
+        className="flex min-h-12 w-full items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-left text-sm font-semibold text-slate-800 hover:border-slate-400">
+        {preset ? <CarFront className="shrink-0" size={18} /> : <Search size={17} className="shrink-0" />}
+        <span className="min-w-0 flex-1 break-words">{preset && !manual ? label : '차종 검색 또는 제조사별 선택'}</span>
+        {preset && !manual && <span className="shrink-0 text-xs text-blue-700">변경</span>}
+      </button>
+      {manual ? (
         <label className="block text-sm font-semibold text-slate-700">
           차종 직접 입력
-          <input autoComplete="off" className={className} maxLength={80} name="vehicle"
-            value={custom} onChange={event => setCustom(event.target.value)} placeholder="예) 그랜저 2.5 가솔린" />
+          <input autoComplete="off" autoFocus={editing} className={className} maxLength={200}
+            value={value} onChange={e => update(e.target.value)} placeholder="연식 · 모델 · 트림" />
         </label>
-      )}
-      <p className="text-xs leading-5 text-slate-500">
-        {manual ? '직접 입력한 차종은 정산할 때 연료와 연비를 확인해 주세요.' : '여행 정산에서 자차를 선택할 때 불러옵니다.'}
-      </p>
+      ) : preset && !onSelect ? (
+        <div className="rounded-xl bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-900">
+          {selected && <div>{selected.spec.year ? '공단 모델연도 ' + selected.spec.year + '년' : selected.spec.release + '년 출시 · 공단 연식 미표기'} · {selected.spec.tags}</div>}
+          <strong>{selected?.spec.electric ? 'PHEV · ' : ''}{preset[1]} · 공인 복합{preset[1] === '전기' ? '전비' : '연비'} {preset[2]} km/{fuelUnit(preset[1])}
+            {selected?.spec.electric ? ' · 전기 ' + selected.spec.electric + ' km/kWh' : ''}</strong>
+          <a href={preset[3]} target="_blank" rel="noreferrer" className="ml-2 underline">{selected ? '한국에너지공단' : '제조사 제원'} ↗</a>
+        </div>
+      ) : null}
+      {!onSelect && <p className="text-xs leading-5 text-slate-500">
+        {manual ? '직접 입력한 차종은 정산할 때 연료와 연비를 확인해 주세요.' : value ? '여행 정산에서 자차를 선택하면 이 사양을 불러옵니다.' : '차량이 없으면 비워두세요.'}
+      </p>}
+      {open && <VehicleDialog value={value} close={close} choose={next => {setEditing(false);update(next);close();}} />}
     </div>
   );
 }

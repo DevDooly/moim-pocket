@@ -1,14 +1,15 @@
 import { z } from 'zod';
 
-export const fuels = ['보통휘발유', '경유', '전기'] as const;
+export const fuels = ['보통휘발유', '경유', '전기', 'LPG', '수소'] as const;
 export const modes = ['미정', '자차', '동승', '기차', '버스', '비행기', '렌터카', '기타'] as const;
 export const tiers = ['30 미만', '30~50', '50~100', '100~200', '200 이상'];
 export const oilUrl = 'https://www.opinet.co.kr/user/dopttot/doptTotSelect.do';
 export const evUrl = 'https://www.korea.kr/multi/visualNewsView.do?newsId=148967839';
-export type Rates = { oil: number[]; date: string; electric: number[]; online: boolean };
+export type Rates = { oil: number[]; date: string; electric: number[]; online: boolean; lpg?: number; lpgDate?: string };
 
 const id = z.string().min(1).max(100);
 const short = z.string().trim().max(80);
+const vehicleName = z.string().trim().max(200);
 export const MAX_WAYPOINTS = 5;
 const place = z.string().trim().max(250);
 const originTag = z.string().length(64);
@@ -31,7 +32,7 @@ export type Road = z.infer<typeof roadSchema>;
 export const profile = z.object({
   memberId: id,
   realName: z.string().trim().max(40).optional(),
-  vehicle: short.optional(),
+  vehicle: vehicleName.optional(),
   address: z.string().trim().max(250),
   region: short,
   phone: z
@@ -55,16 +56,16 @@ export const tripSchema = z.object({
       z.object({
         memberId: id,
         mode: z.enum(modes),
-        model: short,
+        model: vehicleName,
         fuel: z.enum(fuels),
         km: z.number().min(0).max(50000),
         // Existing settlements only carry km. Keep these as manually recorded distances.
         waypoints: waypoints.optional(),
         road: roadSchema.optional(),
         manualKm: z.boolean().optional(),
-        efficiency: z.number().min(0).max(100),
+        efficiency: z.number().min(0).max(200),
         tier: z.number().int().min(0).max(4),
-        rate: z.number().min(0).max(9999),
+        rate: z.number().min(0).max(99999),
         source: short,
         note: short,
       }),

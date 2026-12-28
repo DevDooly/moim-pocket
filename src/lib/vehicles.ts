@@ -1,4 +1,5 @@
 import type { Rider } from './trip';
+import raw from './vehicle-catalog.json' with { type: 'json' };
 
 const kia = (model: string) => 'https://www.kia.com/kr/vehicles/' + model + '/specification/';
 const hyundai = 'https://www.hyundai.com/kr/ko/vehicles/palisade/18lc/specifications.html';
@@ -27,6 +28,129 @@ export const cars: [string, Rider['fuel'], number, string][] = [
   ['EV6 롱레인지 2WD 19″', '전기', 5.3, kia('ev6')],
 ];
 
+
+export const keaUrl = 'https://min24.energy.or.kr/trans_hp/AHP/HP_03/HP_03_01_010.do';
+type Fuel = Rider['fuel'];
+type CatalogRow = [string, string, string, string, number, number, Fuel | '전기+휘발유', number, string, number?, number?];
+
+export function fuelUnit(fuel: Fuel) {
+  return fuel === '전기' ? 'kWh' : fuel === '수소' ? 'kg' : 'L';
+}
+
+const aliases: Record<string, string> = {
+  현대: '현대자동차 hyundai', 기아: 'kia 기아자동차', 제네시스: 'genesis 현대',
+  벤츠: '메르세데스 mercedes benz', BMW: '비엠더블유 비엠', 테슬라: 'tesla',
+  KGM: 'kg모빌리티 케이지모빌리티 쌍용', 르노코리아: '르노삼성 renault',
+  쉐보레: '한국지엠 chevrolet gm', 미니: 'mini', MINI: '미니', 렉서스: 'lexus',
+  토요타: '도요타 toyota', 혼다: 'honda', 포드: 'ford', 폭스바겐: 'vw volkswagen',
+  아우디: 'audi', 볼보: 'volvo', 포르쉐: 'porsche', 지프: 'jeep 크라이슬러',
+  랜드로버: 'landrover', 폴스타: 'polestar', BYD: '비와이디', 푸조: 'peugeot',
+  아이오닉: 'ioniq', 아반떼: 'avante 아반테', 쏘나타: 'sonata 소나타', 싼타페: '산타페 santa fe',
+  쏘렌토: '소렌토 sorento', 그랜저: '그랜져 grandeur', 팰리세이드: '펠리세이드 palisade',
+  투싼: 'tucson', 카니발: 'carnival', 스포티지: 'sportage', 니로: 'niro', 코나: 'kona',
+};
+function normalize(s: string) {
+  return s.normalize('NFKC').toLowerCase().replace(/[^a-z0-9가-힣]/g, '');
+}
+
+export const catalog = (raw as CatalogRow[]).map(
+  ([id, make, family, name, release, year, energy, combined, tags, gas, electric]) => {
+    const fuel: Fuel = energy === '전기+휘발유' ? '보통휘발유' : energy;
+    return { id, make, family, name, release, year, fuel, combined, tags, efficiency: gas ?? combined, electric };
+  },
+);
+export type Vehicle = (typeof catalog)[number];
+const byId = new Map(catalog.map(v => [v.id, v]));
+export const maxYear = Math.max(new Date().getFullYear() + 1, ...catalog.map(v => v.year || v.release));
+export const makes = Array.from(new Set(catalog.map(v => v.make))).sort((a,b) => {
+  const priority = ['현대', '기아', '제네시스', 'KGM', '르노코리아', '쉐보레', 'BMW', '벤츠', '아우디', '테슬라'];
+  const rank = (name: string) => priority.includes(name) ? priority.indexOf(name) : priority.length;
+  return rank(a) - rank(b) || a.localeCompare(b, 'ko');
+});
+
+export function specsFor(model: Vehicle[], year: number) {
+  // Never substitute a different certified MY. Non-MY entries require explicit trim selection.
+  return model.filter(v => !year || (v.year ? v.year === year : v.release <= year))
+    .sort((a,b) => Number(b.year === year && !!year) - Number(a.year === year && !!year)
+      || b.release - a.release || a.name.localeCompare(b.name, 'ko', { numeric: true }));
+}
+
+export function vehicleLabel(v: Vehicle, year: number) {
+  const modelYear = v.year || year;
+  return [v.name.startsWith(v.make + ' ') ? '' : v.make, modelYear ? modelYear + '년식' : '', v.name].filter(Boolean).join(' ');
+}
+
+// Keep the profile and settlement columns human readable, including the user's year.
+// The KEA receipt code distinguishes identical trim names with different certifications.
+export function vehicleValue(v: Vehicle, year: number) {
+  return vehicleLabel(v, year) + ' [KEA:' + v.id + ']';
+}
+
+export function resolveVehicle(value: string) {
+  const match = value.match(/ \[KEA:(\d{9})\]$/);
+  const spec = match && byId.get(match[1]);
+  if (!spec) return;
+  const year = Number(value.match(/(?:^| )(\d{4})년식 /)?.[1] || 0);
+  if (vehicleValue(spec, year) === value && (!year || (year <= maxYear && (spec.year || spec.release <= year)))) {
+    return { spec, year };
+  }
+}
+
+export function vehiclePreset(value: string, selected?: Fuel): (typeof cars)[number] | undefined {
+  const item = resolveVehicle(value);
+  if (!item) return cars.find(([name]) => name === value);
+  const { spec } = item;
+  if (spec.electric && selected === '전기') return [value, '전기', spec.electric, keaUrl];
+  return [value, spec.fuel, spec.efficiency, keaUrl];
+}
+
+function searchIndex() {
+  return catalog.map(v => {
+    const key = normalize(v.make + v.family);
+    const [base, ...suffix] = v.family.split(' ');
+    const alias = aliases[base]?.split(' ').map(a => a + suffix.join('')).join(' ') || '';
+    const fuel = v.electric ? 'PHEV 전기 하이브리드' : v.fuel;
+    const extra = v.fuel === '보통휘발유' ? '가솔린' : v.fuel === '경유' ? '디젤' : v.fuel === '전기' ? 'EV' : '';
+    const bare = v.name.replace(/^Mercedes[- ](?:Benz|AMG|Maybach)/i, '');
+    const text = [key, v.family, v.name, v.tags, fuel, extra, aliases[v.make], alias,
+      v.make + bare, v.make + v.name, v.tags.includes('하이브리드') || v.name.includes('HEV') ? '하이브리드 HEV hybrid' : '',
+      v.name.includes('항속형') ? '롱레인지' : v.name.includes('기본형') ? '스탠다드' : ''].map(s => normalize(s || '')).join(' ');
+    const alt = normalize(aliases[v.make] || '') + normalize(alias);
+    return { v, key, text, alt, family: normalize(v.family) };
+  });
+}
+let index: ReturnType<typeof searchIndex> | undefined;
+
+// Return model families, never silently select the first of several matching trims.
+export function suggestions(input: string) {
+  const match = /^(?:(?:푸조|peugeot)\s*)?2008$/i.test(input.trim()) ? null :
+    input.match(/(?:^|\s)(20\d{2})(?:년식|년형|년)?(?=\s|$)/);
+  const query = match ? input.replace(match[0], '') : input;
+  const year = Number(match?.[1] || 0);
+  const terms = query.split(/\s+/).map(normalize).filter(Boolean);
+  const compact = terms.join('');
+  if (!compact) return [];
+  const found = new Map<string, { make: string; family: string; score: number; year: number; ids: string[]; filter: string }>();
+  const eligible = new Set<string>();
+  index ??= searchIndex();
+  const today = new Date().getFullYear();
+  for (const { v, key, text, family, alt } of index) {
+    if (!terms.every(t => text.includes(t))) continue;
+    // Keep all matching IDs for this family so changing year preserves the trim query.
+    if (!year || (v.year ? v.year === year : v.release <= year && year <= Math.max(today,v.release))) eligible.add(key);
+    const existing = found.get(key);
+    if (existing) {
+      existing.ids.push(v.id);
+      continue;
+    }
+    const score = family === compact || key === compact ? 0 : family.startsWith(compact) || key.startsWith(compact) ? 1 :
+      key.includes(compact) || alt.endsWith(compact) ? 2 : 3;
+    found.set(key, { make: v.make, family: v.family, score, year, ids: [v.id], filter: query.trim() });
+  }
+  return [...eligible].map(key => found.get(key)!).sort((a,b) =>
+    a.score - b.score || a.family.localeCompare(b.family, 'ko', { numeric: true })).slice(0,10);
+}
+
 // Apply profile defaults only when a user first chooses to drive. A draft or
 // previous trip can carry its own vehicle, efficiency or manually entered rate.
 export function transportChange(
@@ -38,7 +162,7 @@ export function transportChange(
   const model = vehicle?.trim();
   const configured = r.model || r.efficiency || r.rate || r.source || r.fuel !== '보통휘발유';
   if (mode !== '자차' || r.mode === mode || !model || configured) return { mode };
-  const preset = cars.find(([name]) => name === model);
+  const preset = vehiclePreset(model);
   if (!preset) return { mode, model };
   const [, fuel, efficiency] = preset;
   return { mode, model, fuel, efficiency, ...quote(fuel, r.tier) };

@@ -97,9 +97,9 @@ export function ProfileFields({ nickname, contact }: { nickname?: string; contac
       <div>
         <label className={labelClass}>
           닉네임 <span className="text-xs text-blue-700">모임 공개 · 필수</span>
-          <input name="nickname" required maxLength={20} className={inputClass} defaultValue={nickname} placeholder="모임에서 사용할 별명" />
+          <input name="nickname" required maxLength={20} className={inputClass} defaultValue={nickname} placeholder="실명 또는 별명" />
         </label>
-        <p className="mt-1.5 text-xs text-slate-500">회원 목록과 게시글에 표시돼요. 실명이나 연락처는 피해주세요.</p>
+        <p className="mt-1.5 text-xs text-slate-500">실명을 닉네임으로 써도 돼요. 닉네임은 회원 목록과 게시글에 공개돼요.</p>
       </div>
       <section className="space-y-4 border-t border-slate-100 pt-4">
         <div className="flex items-start gap-2 rounded-xl bg-emerald-50 p-3 text-emerald-900">

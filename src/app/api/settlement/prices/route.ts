@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { forbidden, isAdmin } from '@/lib/admin';
 import { oilUrl, evUrl } from '@/lib/trip';
+import { lpgUrl, parseLpg } from '@/lib/lpg';
 
 async function read(url: string) {
   try {
@@ -14,7 +15,7 @@ async function read(url: string) {
 
 export async function GET(req: NextRequest) {
   if (!isAdmin(req)) return forbidden();
-  const [gas, ev] = await Promise.all([read(oilUrl), read(evUrl)]);
+  const [gas, ev, lpg] = await Promise.all([read(oilUrl), read(evUrl), read(lpgUrl)]);
   const row = gas.match(/(\d{4}년\d{1,2}월\d{1,2}일) [\d.]+ ([\d.]+) ([\d.]+) [\d.]+ 전일대비/);
   const oil = row && gas.includes('고급휘발유 보통휘발유 자동차용경유') ? row.slice(2).map(Number) : [];
   const bands = [
@@ -30,6 +31,7 @@ export async function GET(req: NextRequest) {
     {
       date: row?.[1] || '',
       oil: oil.every((n) => n > 500 && n < 5000) ? oil : [],
+      ...parseLpg(lpg),
       electric: online ? parsed : [295, 307.2, 325.6, 348.4, 393.1],
       online,
     },

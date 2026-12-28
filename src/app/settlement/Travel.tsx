@@ -1,5 +1,7 @@
 import { Rider, Rates, drive, evUrl, oilUrl, fuels, modes, tiers } from '@/lib/trip';
-import { cars, transportChange } from '@/lib/vehicles';
+import { fuelUnit, keaUrl, resolveVehicle, transportChange, vehiclePreset } from '@/lib/vehicles';
+import { VehicleSelect } from '@/components/VehicleSelect';
+import { lpgUrl } from '@/lib/lpg';
 import { RoadRoute, type RoadRouteProps } from './RoadRoute';
 
 export function Travel({
@@ -10,10 +12,14 @@ export function Travel({
   vehicle,
   ...routing
 }: RoadRouteProps & { rates: Rates | null; vehicle?: string }) {
-  const preset = cars.find((c) => c[0] === r.model && c[1] === r.fuel && c[2] === r.efficiency);
+  const match = vehiclePreset(r.model,r.fuel);
+  const preset = match && match[1] === r.fuel && match[2] === r.efficiency ? match : undefined;
+  const plugIn = preset && resolveVehicle(r.model)?.spec.electric;
   const ev = r.fuel === '전기';
-  const unit = ev ? 'kWh' : 'L';
+  const unit = fuelUnit(r.fuel);
   function price(fuel: Rider['fuel'], tier: number) {
+    if (fuel === '수소') return { rate: 0, source: '' };
+    if (fuel === 'LPG') return { rate: rates?.lpg || 0, source: rates?.lpg ? '오피넷 ' + rates.lpgDate : '' };
     const electric = fuel === '전기';
     const rate = (electric ? rates?.electric[tier] : rates?.oil[fuels.indexOf(fuel)]) || 0;
     const source = !rate
@@ -43,44 +49,26 @@ export function Travel({
       {r.mode === '자차' ? (
         <>
           <RoadRoute r={r} name={name} change={change} {...routing} />
+          <VehicleSelect initial={r.model} onSelect={(model) => {
+            const c = vehiclePreset(model);
+            if (c) change({ model, fuel: c[1], efficiency: c[2], ...price(c[1], r.tier) });
+            else if (preset || !model) change({ model, efficiency: 0 });
+            else change({ model });
+          }} />
+          {plugIn && <p>플러그인 하이브리드입니다. 휘발유 유지 모드와 전기 소모 모드 중 정산에 사용할 에너지원을 선택하세요.</p>}
           <div className="trip-fields">
-            <label>
-              차종 · 사양
-              <select
-                value={preset?.[0] || ''}
-                onChange={(e) => {
-                  const c = cars.find((a) => a[0] === e.target.value);
-                  if (c) change({ model: c[0], fuel: c[1], efficiency: c[2], ...price(c[1], r.tier) });
-                  else change({ model: '', efficiency: 0 });
-                }}
-              >
-                <option value="">직접 입력 / 차량 선택</option>
-                {cars.map((c) => (
-                  <option key={c[0]}>{c[0]}</option>
-                ))}
-              </select>
-            </label>
-            {!preset && (
-              <label>
-                차량명
-                <input
-                  value={r.model}
-                  placeholder="연식 · 모델 · 트림"
-                  onChange={(e) => change({ model: e.target.value })}
-                />
-              </label>
-            )}
             <label>
               에너지원
               <select
                 value={r.fuel}
-                disabled={!!preset}
+                disabled={!!preset && !plugIn}
                 onChange={(e) => {
                   const fuel = e.target.value as Rider['fuel'];
-                  change({ fuel, efficiency: 0, ...price(fuel, r.tier) });
+                  const efficiency = plugIn ? vehiclePreset(r.model, fuel)?.[2] : 0;
+                  change({ fuel, efficiency: efficiency || 0, ...price(fuel, r.tier) });
                 }}
               >
-                {fuels.map((f) => (
+                {fuels.filter(f => !plugIn || f === '전기' || f === '보통휘발유').map((f) => (
                   <option key={f}>{f}</option>
                 ))}
               </select>
@@ -126,12 +114,14 @@ export function Travel({
           <div className="flex flex-wrap gap-2 items-center text-xs">
             {preset && (
               <a target="_blank" rel="noreferrer" href={preset[3]}>
-                제조사 제원 ↗
+                {preset[3] === keaUrl ? '한국에너지공단 표시연비' : '제조사 제원'} ↗
               </a>
             )}
-            <a target="_blank" rel="noreferrer" href={ev ? evUrl : oilUrl}>
-              {r.source || '단가 출처'} ↗
-            </a>
+            {r.fuel === '수소' ? <span>수소 충전 단가를 원/kg 단위로 입력하세요.</span> : (
+              <a target="_blank" rel="noreferrer" href={ev ? evUrl : r.fuel === 'LPG' ? lpgUrl : oilUrl}>
+                {r.source || '단가 출처'} ↗
+              </a>
+            )}
             {quote.rate > 0 && (
               <button type="button" onClick={() => change(quote)}>
                 조회 단가 {quote.rate}원 적용

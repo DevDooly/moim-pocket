@@ -97,7 +97,6 @@ export async function POST(req: NextRequest) {
       if (cmd.action === 'login') return await login(req, cmd.memberId, cmd.pin, cmd.newPin);
       if (!allowAttempt('registration', 30, 60_000)) return tooMany();
       const { action, pin, nickname: name, ...contact } = cmd;
-      if (name === contact.realName) return fail('실명을 보호하려면 이름과 다른 닉네임을 사용해주세요.');
       const pinHash = await hashPin(pin);
       const member = await prisma.$transaction(async tx => {
         if (await nicknameTaken(tx, name)) return null;
@@ -145,7 +144,6 @@ export async function POST(req: NextRequest) {
     }
 
     const { action, nickname: name, version, expectedMemberId, ...contact } = cmd;
-    if (name === contact.realName) return fail('실명을 보호하려면 이름과 다른 닉네임을 사용해주세요.');
     const result = await prisma.$transaction(async tx => {
       const row = await tx.member.findFirst({
         where: { id: me.id, isActive: true, role: me.role }, select: { id: true, contact: { select: { version: true } } },
