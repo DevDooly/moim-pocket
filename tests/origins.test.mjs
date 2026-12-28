@@ -86,6 +86,15 @@ test('지번과 행정구역을 구분해 전송하고 시군구 하위 주소�
   assert.deepEqual(results.map(r => r.label), ['충북 음성군', '충북 음성군', '서울 중구', '세종', '경기 성남시 분당구']);
 });
 
+test('목록에 없는 시도 명칭도 유효한 단일 좌표와 시군구가 있으면 추천에 포함한다', async t => {
+  mockKakao(t, (_, i) => response(point(i === 1 ? '새가상특별시' : '잘못된 표시 101동', '중구')));
+  const results = await recommendationOrigins([
+    member('a', '새가상특별시 중구 예시로 1'),
+    member('b', '가상시 중구 예시길 2'),
+  ], permitted);
+  assert.deepEqual(results.map(r => r.label), ['새가상특별시 중구', '중구']);
+});
+
 const rows = Array.from({ length: 20 }, (_, i) => member('m' + i, '서울 중구 가상로 ' + (i + 1)));
 test('개별 오류와 모호한 주소를 제외하고 성공한 회원은 계속 반환한다', async t => {
   mockKakao(t, (_, i) => {

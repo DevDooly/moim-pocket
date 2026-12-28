@@ -55,9 +55,12 @@ function pointOf(body: unknown): Point | null {
   const lng = Number(doc.x), lat = Number(doc.y);
   if (!(lng >= 123 && lng <= 133 && lat >= 32 && lat <= 39.5)) return null;
   const area = doc.address || doc.road_address;
-  const prefix = aliases.get(area?.region_1depth_name || '');
+  // A new administrative name must not discard an otherwise unambiguous location.
+  // Only use district-level text in labels, never a provider's full address.
+  const province = area?.region_1depth_name || '';
+  const prefix = aliases.get(province) || (/^[가-힣]{2,16}(?:도|시)$/.test(province) ? province : '');
   const name = area?.region_2depth_name || '';
-  if (!prefix || !(name ? district.test(name) : metro.test(prefix))) return null;
+  if (name ? !district.test(name) : !metro.test(prefix)) return null;
   const label = prefix === '경기' && name === '광주시' ? '경기 광주' : (prefix + ' ' + name).trim();
   return { lat: Math.round(lat * 100) / 100, lng: Math.round(lng * 100) / 100, label };
 }
