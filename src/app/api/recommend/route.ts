@@ -1,11 +1,14 @@
 import type { NextRequest } from 'next/server';
 import { identity, memberRequired, privateJson } from '@/lib/admin';
 import { prisma } from '@/lib/prisma';
-import { region, regions, suggest, suggestTour } from '@/lib/places';
+import { region, regions, suggest, groupTour } from '@/lib/places';
 import { tourCatalog } from '@/lib/tour-catalog';
 import { activeParticipant } from '@/lib/roster';
 
 export const dynamic = 'force-dynamic';
+
+// Remember only public attraction IDs for this login, never member positions.
+const lastGroupDraw = new WeakMap<object, string[]>();
 
 export async function GET(req: NextRequest) {
   const me = identity(req);
@@ -33,10 +36,14 @@ export async function GET(req: NextRequest) {
     const visited = events.flatMap(e => [e.location || '', e.address || '']);
     const tour = await tourCatalog();
     if (identity(req) !== me) return memberRequired();
-    const ranked = origins.length < 2 ? undefined : (tour.places.length
-      ? suggestTour(tour.places, origins, visited)
-      : suggest(origins, visited)
-    ).map(({ city, spot }) => ({ city, spot }));
+    const choices = origins.length < 2 ? undefined : tour.places.length
+      ? groupTour(tour.places, origins, visited, lastGroupDraw.get(me))
+      : suggest(origins, visited);
+    if (choices && tour.places.length) {
+      lastGroupDraw.set(me, choices.flatMap(p => 'id' in p ? [p.id] : []));
+    }
+    const ranked = choices?.map(({ city, spot }) => ({ city, spot }));
+    if (req.nextUrl.searchParams.get('shuffle') === '1') return privateJson({ ranked: ranked ?? [] });
     return privateJson({
       events, ranked, myRegion: cities.find(p => p.id === me.id)?.city || '',
       ...(req.nextUrl.searchParams.get('tour') === '1' && { tour }),

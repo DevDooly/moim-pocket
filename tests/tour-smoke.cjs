@@ -51,6 +51,7 @@ function client(origin) {
 
 async function denied(call) {
   await call(recommendations, null, 403);
+  await call('recommend?shuffle=1', null, 403);
   await call(catalog, null, 403);
   await call(catalog, absent, 403);
   await call(setup, invalid, 403);
@@ -84,11 +85,17 @@ async function verify(call) {
   await call(catalog, { place: 'x'.repeat(251) }, 400);
   if (TOUR_FIXTURE === 'ready') {
     assert(tour.updatedAt > 0 && tour.total >= 12 && tour.places.every(p =>
-      only(p, ['id', 'city', 'spot', 'address', 'lat', 'lng']) && p.id && p.spot && p.city && p.address
-      && Number.isFinite(p.lat) && Number.isFinite(p.lng)), 'Invalid synthetic attractions');
+      only(p, ['id', 'city', 'spot', 'address', 'lat', 'lng', 'theme']) && /^[가-힣 ·]+$/.test(p.theme) && p.id && p.spot && p.city && p.address
+      && Number.isFinite(p.lat) && Number.isFinite(p.lng)), 'Invalid recommendation or non-display theme');
     const byLabel = new Map(tour.places.map(p => [label(p), p]));
     assert(byLabel.size === tour.total && rec.ranked.every(p => byLabel.has(label(p))),
       'Expected unique, catalog-based suggestions');
+    const shuffled = await call('recommend?shuffle=1');
+    assert(only(shuffled, ['ranked']) && shuffled.ranked.length === 6
+      && shuffled.ranked.every(p => only(p, ['city', 'spot']) && byLabel.has(label(p))));
+    for (const list of [rec.ranked, shuffled.ranked]) {
+      assert.equal(new Set(list.map(p => p.city)).size, 6, 'Repeated district in group results');
+    }
     const pick = label(rec.ranked[0]);
     const match = await call(catalog, { place: '  ' + pick.replace(/ /g, '  ') + '  ' });
     assert(only(match, ['place']) && JSON.stringify(match.place) === JSON.stringify(byLabel.get(pick)),
@@ -121,8 +128,7 @@ async function main() {
   const login = await admin('profile', { action: 'login', memberId: manager.id, pin: ADMIN_PIN });
   assert(login.isAdmin, 'Expected treasurer access');
   await admin(setup, invalid, TOUR_FIXTURE === 'ready' ? [400, 409] : 400);
-  const managed = await verify(admin);
-  assert(JSON.stringify(managed.ranked) === JSON.stringify(rec.ranked), 'Inconsistent group ranking');
+  await verify(admin);
   for (const call of [user, other, admin]) await call('auth', { action: 'logout_all' });
   await denied(admin);
   console.log('PASS TourAPI ' + TOUR_FIXTURE + ' access, privacy, group ranking and label resolution');

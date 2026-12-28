@@ -8,11 +8,11 @@ import { getTourCatalog, checkTourKey } from '../src/lib/tour-provider.ts';
 
 const key = 'test-only+/=';
 const raw = {
-  contentid: '1234', contenttypeid: '12', title: '가상&nbsp; 관광지',
+  contentid: '1234', lclsSystm3: 'VE030100', contenttypeid: '12', title: '가상&nbsp; 관광지',
   addr1: '강원특별자치도 춘천시 가상로 1', mapx: '127.74', mapy: '37.87', firstimage: 'ignored',
 };
 const place = {
-  id: '1234', spot: '가상 관광지', city: '강원 춘천시',
+  id: '1234', category: 'VE030100', spot: '가상 관광지', city: '강원 춘천시',
   address: raw.addr1, lng: 127.74, lat: 37.87,
 };
 const page = (pageNo, totalCount, item, numOfRows = 2) => Response.json({
@@ -25,7 +25,7 @@ const page = (pageNo, totalCount, item, numOfRows = 2) => Response.json({
 async function setup(t, fetch) {
   const dir = await mkdtemp(join(tmpdir(), 'moim-tour-test-'));
   t.after(() => rm(dir, { force: true, recursive: true }));
-  const file = join(dir, 'tour-catalog-v1.json');
+  const file = join(dir, 'tour-catalog-v2.json');
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (input, init) => {
     const url = new URL(input);
@@ -127,6 +127,7 @@ for (const [label, reason, response] of [
   ['인증 거부 XML', 'auth', () => new Response('<returnReasonCode>30</returnReasonCode>')],
   ['사용량 한도', 'quota', () => Response.json({ response: { header: { resultCode: '22' } } })],
   ['시간 초과', 'temporary', () => { throw new Error(key); }],
+  ['분류 누락', 'temporary', () => page(1, 1, [{ ...raw, lclsSystm3: '' }])],
   ['페이지 누락', 'temporary', () => page(1, 3, [raw])],
   ['페이지 반복', 'temporary', () => page(1, 3, [raw, raw])],
   ['결과 없음', 'temporary', () => page(1, 0, [])],

@@ -12,9 +12,10 @@ const day = 24 * 60 * 60 * 1000;
 const pageSize = 500;
 
 type Reason = 'auth' | 'quota' | 'temporary';
+type CatalogEntry = TourPlace & { category?: string };
 export type TourCatalog = {
   status: 'unconfigured' | 'loading' | 'ready' | 'stale' | 'error';
-  places: TourPlace[];
+  places: CatalogEntry[];
   updatedAt: number | null;
   loaded: number;
   total: number;
@@ -25,6 +26,7 @@ const text = z.string().trim().min(1).max(250).refine(s => !/[\p{Cc}\p{Cs}]|:\/\
 const place = z.object({
   id: z.string().regex(/^\d+$/),
   city: text, spot: text, address: text,
+  category: z.string().regex(/^[A-Z]{2}\d{6}$/).optional(),
   lat: z.number().min(32).max(39),
   lng: z.number().min(124).max(132),
 });
@@ -52,6 +54,8 @@ function parsePlace(raw: unknown) {
   const address = clean(item.addr1);
   const result = place.safeParse({
     id: String(item.contentid),
+    ...(typeof item.lclsSystm3 === 'string' && /^[A-Z]{2}\d{6}$/.test(item.lclsSystm3)
+      ? { category: item.lclsSystm3 } : {}),
     city: cityOf(address), spot: clean(item.title), address,
     lat: Number(item.mapy), lng: Number(item.mapx),
   });
@@ -129,7 +133,7 @@ async function openCache(file: string): Promise<State> {
 }
 
 async function refresh(state: State, key: string, dir: string, file: string) {
-  const places = new Map<string, TourPlace>();
+  const places = new Map<string, CatalogEntry>();
   const labels = new Set<string>();
   const previous = state.current;
   const stale = previous.updatedAt !== null;
@@ -165,7 +169,9 @@ async function refresh(state: State, key: string, dir: string, file: string) {
       if (loaded === total) break;
       if (places.size === before) throw 'temporary';
     }
-    if (!places.size) throw 'temporary';
+    // A response missing the current classification cannot replace a
+    // working inventory. It would make every recommendation ineligible.
+    if (![...places.values()].some(p => p.category)) throw 'temporary';
     const data = { updatedAt: Date.now(), places: [...places.values()] };
     await mkdir(dir, { recursive: true });
     const temporary = file + '.' + randomUUID() + '.tmp';
@@ -192,7 +198,7 @@ async function refresh(state: State, key: string, dir: string, file: string) {
 export async function getTourCatalog(key: string, cacheDir: string): Promise<TourCatalog> {
   key = key.trim();
   if (!key) return { ...empty, status: 'unconfigured' };
-  const file = join(cacheDir, 'tour-catalog-v1.json');
+  const file = join(cacheDir, 'tour-catalog-v2.json');
   if (!caches.has(file)) caches.set(file, openCache(file));
   const state = await caches.get(file)!;
   if (state.running || (state.current.updatedAt && Date.now() - state.current.updatedAt < day)) return state.current;

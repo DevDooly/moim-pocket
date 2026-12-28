@@ -178,18 +178,25 @@ export function nationalSuggestions(history: string[]) {
   });
 }
 
-// Draw without replacement, reusing a previous pick only when fresh options run out.
-function drawSix<T>(available: T[], seen: (item: T) => boolean) {
-  const fresh: T[] = [], repeat: T[] = [];
-  for (const item of available) (seen(item) ? repeat : fresh).push(item);
-  return Array.from({ length: Math.min(6, available.length) }, () => {
-    const pool = fresh.length ? fresh : repeat;
-    return pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
-  });
+function pickOne<T>(options: T[], rng: () => number) {
+  return options[Math.min(options.length - 1, Math.floor(rng() * options.length))];
+}
+
+// Each draw removes its entire locality. Only reuse a previous pick after fresh options run out.
+function drawSix<T>(available: T[], seen: (item: T) => boolean, district: (item: T) => string, rng = Math.random) {
+  let pool = available.map(item => ({ item, key: district(item), seen: seen(item) }));
+  const picks: T[] = [];
+  while (pool.length && picks.length < 6) {
+    const fresh = pool.filter(entry => !entry.seen);
+    const pick = pickOne(fresh.length ? fresh : pool, rng);
+    picks.push(pick.item);
+    pool = pool.filter(entry => entry.key !== pick.key);
+  }
+  return picks;
 }
 
 export function randomSuggestions(history: string[], previousCities: string[] = []) {
-  return drawSix(unvisited(history), ([city]) => previousCities.includes(city))
+  return drawSix(unvisited(history), ([city]) => previousCities.includes(city), ([city]) => city)
     .map(([city, spot]) => ({ city, spot }));
 }
 
@@ -224,7 +231,9 @@ export function suggest(origins: (string | OriginPoint)[], history: string[]) {
     .slice(0, 6);
 }
 
-export type TourPlace = { id: string; city: string; spot: string; address: string; lat: number; lng: number };
+export type TourPlace = {
+  id: string; city: string; spot: string; address: string; lat: number; lng: number; theme?: string;
+};
 
 function validCoordinates({ lat, lng }: { lat: number; lng: number }) {
   return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -237,10 +246,22 @@ const shortProvince: Record<string, string> = {
   전라북도: '전북', 전북특별자치도: '전북', 전라남도: '전남',
 };
 
-function historyKey(text: string) {
+function shortArea(text: string) {
   const shortened = text.trim().replace(/^\(\d{5}\)\s*/, '')
     .replace(/^[가-힣]+(?=\s|$)/, word => shortProvince[word] ?? word.replace(/광역시$/, ''));
-  return normalizeTourRegion(shortened).replace(/[\s·]/g, '').toLowerCase();
+  return normalizeTourRegion(shortened);
+}
+
+// Municipal districts of the same city (e.g. 수원시) stay together. Metropolitan
+// districts (e.g. 서울 종로구) are separate. Never treat a road name as a district.
+export function districtKey({ city }: Pick<TourPlace, 'city'>) {
+  const [province, district] = shortArea(city).split(/\s+/, 2);
+  if (province === '세종' || province === '세종시') return '세종';
+  return district && /[시군구]$/.test(district) ? province + ' ' + district : province;
+}
+
+function historyKey(text: string) {
+  return shortArea(text).replace(/[\s·]/g, '').toLowerCase();
 }
 
 function tourCandidates(places: TourPlace[], history: string[]) {
@@ -248,7 +269,7 @@ function tourCandidates(places: TourPlace[], history: string[]) {
   const ids = new Set<string>();
   const labels = new Set<string>();
   return places.filter(place => {
-    if (!place.id || !place.city || !place.spot || !validCoordinates(place) || ids.has(place.id)) return false;
+    if (!place.id || !place.city?.trim() || !place.spot?.trim() || !validCoordinates(place) || ids.has(place.id)) return false;
     const label = (place.city + ' ' + place.spot).replace(/\s+/g, ' ').trim();
     if (labels.has(label)) return false;
     ids.add(place.id);
@@ -282,7 +303,13 @@ function distanceKm(place: TourPlace, lat: number, lng: number) {
   return 2 * 6371 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 
-export function suggestTour(places: TourPlace[], origins: (string | OriginPoint)[], history: string[]) {
+type Distance = { place: TourPlace; average: number; max: number };
+const byDistance = (a: Distance, b: Distance) => a.average - b.average || a.max - b.max;
+const withDistance = ({ place, average, max }: Distance) => ({
+  ...place, average: Math.round(average * 10) / 10, max: Math.round(max * 10) / 10,
+});
+
+function rankedTour(places: TourPlace[], origins: (string | OriginPoint)[], history: string[]) {
   const points = originPoints(origins);
   if (!points.length) return [];
   return tourCandidates(places, history)
@@ -295,32 +322,75 @@ export function suggestTour(places: TourPlace[], origins: (string | OriginPoint)
       }
       return { place, average: sum / points.length, max };
     })
-    .sort((a, b) => a.average - b.average || a.max - b.max)
-    .slice(0, 6)
-    .map(({ place, average, max }) => ({
-      ...place, average: Math.round(average * 10) / 10, max: Math.round(max * 10) / 10,
-    }));
+    .sort(byDistance);
+}
+
+export function suggestTour(places: TourPlace[], origins: (string | OriginPoint)[], history: string[]) {
+  return rankedTour(places, origins, history).slice(0, 6).map(withDistance);
+}
+
+export function groupTour(
+  places: TourPlace[], origins: (string | OriginPoint)[], history: string[],
+  previousIds: string[] = [], rng = Math.random,
+) {
+  // Keep the 12 nearest localities. A distant attraction shouldn't qualify
+  // just because it shares a large county with a much closer one.
+  const maxDistricts = 12, extraKm = 12;
+  const nearby = new Map<string, Distance[]>();
+  let cutoff = Infinity;
+  for (const entry of rankedTour(places, origins, history)) {
+    if (entry.average > cutoff) break;
+    const key = districtKey(entry.place);
+    const options = nearby.get(key);
+    if (options) {
+      if (entry.average <= options[0].average + extraKm) options.push(entry);
+    } else if (nearby.size < maxDistricts) {
+      nearby.set(key, [entry]);
+      if (nearby.size === maxDistricts) cutoff = entry.average + extraKm;
+    }
+  }
+
+  const previous = new Set(previousIds);
+  const groups = [...nearby.values()].map(options => {
+    const fresh = options.filter(item => !previous.has(item.place.id));
+    return fresh.length ? fresh : options;
+  }).sort((a, b) => byDistance(a[0], b[0]));
+
+  // Squaring the draw gives nearer ranks more chances without fixing the top six.
+  const selected = drawSix(groups, group => previous.has(group[0].place.id),
+    group => districtKey(group[0].place), () => rng() ** 2);
+  return selected.map(group => pickOne(group, rng)).sort(byDistance).map(withDistance);
 }
 
 // Without an origin, spread the examples geographically, independent of catalogue ordering by name.
 export function nationalTour(places: TourPlace[], history: string[]) {
   const pool = tourCandidates(places, history);
+  const districts = pool.map(districtKey);
   const picks: TourPlace[] = [];
   const nearest = pool.map(() => Infinity);
-  let next = 0;
-  while (picks.length < Math.min(6, pool.length)) {
+  let next = pool.length ? 0 : -1;
+  while (next >= 0 && picks.length < 6) {
     const pick = pool[next];
+    const district = districts[next];
     picks.push(pick);
-    nearest[next] = -1;
+    next = -1;
     for (let i = 0; i < pool.length; i++) {
+      if (districts[i] === district) nearest[i] = -1;
+      if (nearest[i] < 0) continue;
       nearest[i] = Math.min(nearest[i], distanceKm(pool[i], pick.lat, pick.lng));
-      if (nearest[i] > nearest[next]) next = i;
+      if (next < 0 || nearest[i] > nearest[next]) next = i;
     }
   }
   return picks;
 }
 
-export function randomTour(places: TourPlace[], history: string[], previousIds: string[] = []) {
+export function drawTour(places: TourPlace[], history: string[], previousIds: string[] = []) {
   const previous = new Set(previousIds);
-  return drawSix(tourCandidates(places, history), place => previous.has(place.id));
+  const pool = tourCandidates(places, history);
+  const items = drawSix(pool, place => previous.has(place.id), districtKey);
+  return { items, total: pool.length };
+}
+
+export function randomTour(places: TourPlace[], history: string[], previousIds: string[] = []) {
+  return drawTour(places, history, previousIds).items;
 }
