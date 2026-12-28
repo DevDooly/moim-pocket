@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { MapPin, ContactRound } from 'lucide-react';
 import { nationalSuggestions, region, regions, suggest } from '@/lib/places';
 import { useApp } from '@/components/AppContext';
 import { usePlannerOrigins } from './usePlannerOrigins';
+import { useDestinationAddress } from './useDestinationAddress';
 import { Person, TravelEvent, Profile } from '@/lib/trip';
 import { BankSelect } from '@/components/BankSelect';
 import { HomeAddress } from '@/components/HomeAddress';
@@ -123,8 +124,9 @@ export function Planner({
 }) {
   const active = people.filter((p) => p.isActive);
   const [ids, setIds] = useState(initial.length ? initial : active.map((p) => p.id));
-  const [place, setPlace] = useState('');
-  const [address, setAddress] = useState('');
+  const destination = useDestinationAddress();
+  const registration = useRef<HTMLFormElement>(null);
+  const { place, address } = destination;
   const { currentMember } = useApp();
   const departures = usePlannerOrigins(active, ids);
   const { origins, loading, missing } = departures;
@@ -215,22 +217,25 @@ export function Planner({
                 지도 보기 ↗
               </a>
             </div>
-            <button type="button" onClick={() => {
-              const next = c.city + ' ' + c.spot;
-              if (place !== next) setAddress('');
-              setPlace(next);
-            }}>
-              {place === c.city + ' ' + c.spot ? '선택됨' : '선택'}
+            <button type="button" className="shrink-0"
+              disabled={destination.loading && destination.choice?.city === c.city}
+              onClick={() => {
+                void destination.select(c);
+                if (window.matchMedia('(max-width: 1023px)').matches)
+                  registration.current?.scrollIntoView({ block: 'start' });
+              }}>
+              {place !== c.city + ' ' + c.spot ? '선택' : destination.loading ? '조회 중…' : '선택됨'}
             </button>
           </div>
         ))}
         <p>출발 지역을 직접 지정하면 우선 적용합니다. 그 외에는 기본 주소를 카카오맵에서 조회합니다. 추천 거리는 대략적인 직선거리이며 정산에는 실제 도로 거리를 사용합니다.</p>
       </section>
       <div className="space-y-4">
-        <form
-          className="panel space-y-3"
+        <form ref={registration}
+          className="panel scroll-mt-20 space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
+            if (destination.loading) return;
             const f = new FormData(e.currentTarget);
             create(
               String(f.get('title')).trim() || place.trim(),
@@ -250,13 +255,22 @@ export function Planner({
               maxLength={250}
               placeholder="예) 가평 자라섬"
               value={place}
-              onChange={(e) => setPlace(e.target.value)}
+              onChange={(e) => destination.changePlace(e.target.value)}
             />
           </label>
-          <HomeAddress purpose="destination" place={place} value={address} onChange={next => {
-            setAddress(next);
-            if (next && !place.trim()) setPlace(next);
-          }} />
+          <HomeAddress purpose="destination" place={place} value={address}
+            onEdit={destination.cancel} onChange={destination.changeAddress} />
+          {destination.message && <p role="status">{destination.message}</p>}
+          {destination.candidates?.map(item => (
+            <button type="button" className="block w-full text-left" key={item.address}
+              onClick={() => destination.changeAddress(item.address)}>
+              {item.building}
+              <span className="block text-xs font-normal">{item.address}</span>
+            </button>
+          ))}
+          {destination.choice && !destination.loading && !address && !destination.candidates?.length && (
+            <button type="button" onClick={() => destination.select(destination.choice!)}>주소 다시 조회</button>
+          )}
           <label>
             일정 이름
             <input name="title" placeholder="비워 두면 여행지로 등록" />
@@ -269,7 +283,7 @@ export function Planner({
             과거 날짜로 등록하면 이전 여행 목록에 포함됩니다. 장소와 일정 이름은 전체 회원에게
             공개됩니다. 선택한 출발 인원은 정산 초안에만 반영됩니다.
           </p>
-          <button className="primary">일정 등록 후 정산 열기</button>
+          <button className="primary" disabled={destination.loading}>일정 등록 후 정산 열기</button>
         </form>
         <section className="panel space-y-3">
           <h2>이전 여행지 · 모임 장소</h2>

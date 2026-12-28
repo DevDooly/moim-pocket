@@ -3,6 +3,7 @@ import { nickname, nicknameTaken } from '@/lib/nickname';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, ensureGroupSetting, publicSetting } from '@/lib/prisma';
 import { changeTreasurer } from '@/lib/treasurer';
+import { deleteDormantMember } from '@/lib/delete-member';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +12,7 @@ export async function GET(req: NextRequest) {
   try {
     const setting = await ensureGroupSetting();
     const members = await prisma.member.findMany({
-      where: { treasurerFor: null },
+      where: { treasurerFor: null, role: { not: 'DELETED' } },
       orderBy: [{ isActive: 'desc' }, { joinedAt: 'asc' }],
     });
 
@@ -33,6 +34,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { action } = body;
+    if (action === 'delete_member') return await deleteDormantMember(req, body);
     if (action === 'link_treasurer' || action === 'unlink_treasurer') return await changeTreasurer(req, body);
 
     if (action === 'update_setting') {
@@ -68,9 +70,10 @@ export async function POST(req: NextRequest) {
         if (add) return tx.member.create({
           data: { name: parsed.data!, role: role ?? 'MEMBER', credential: { create: {} } },
         });
-        const current = await tx.member.findUniqueOrThrow({
+        const current = await tx.member.findUnique({
           where: { id }, select: { role: true, treasurerOf: true, treasurerFor: true },
         });
+        if (!current || current.role === 'DELETED') return 'gone';
         if ((current.treasurerOf || current.treasurerFor) && (role !== undefined || isActive === false)) return 'linked';
         if ((role && role !== current.role) || isActive === false) {
           await tx.memberCredential.updateMany({
@@ -79,6 +82,7 @@ export async function POST(req: NextRequest) {
         }
         return tx.member.update({ where: { id }, data: { name: parsed.data, role, isActive } });
       });
+      if (member === 'gone') return privateJson({ error: '이미 삭제된 회원입니다.' }, 404);
       if (member === 'linked') return privateJson({ error: '총무 회원 연결을 먼저 해제하세요.' }, 409);
       if (!member) return privateJson({ error: '이미 사용 중인 닉네임입니다.' }, 409);
       if (!add && (isActive === false || role !== undefined)) revokeMember(id);

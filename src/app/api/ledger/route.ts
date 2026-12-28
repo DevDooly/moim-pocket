@@ -14,7 +14,7 @@ async function canAssign(memberId: unknown, transactionId?: string) {
     where: {
       id: memberId,
       OR: [
-        { treasurerFor: null },
+        { treasurerFor: null, role: { not: 'DELETED' } },
         ...(transactionId ? [{ transactions: { some: { id: transactionId } } }] : []),
       ],
     },
@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
 
     const setting = await ensureGroupSetting();
     const members = await prisma.member.findMany({
-      where: { treasurerFor: null },
+      where: { treasurerFor: null, role: { not: 'DELETED' } },
       orderBy: [{ isActive: 'desc' }, { joinedAt: 'asc' }],
     });
 

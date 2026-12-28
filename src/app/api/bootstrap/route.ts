@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
       return privateJson({ setting: { groupName: setting.groupName }, members });
     }
     const members = await prisma.member.findMany({
-      where: { treasurerFor: null },
+      where: { treasurerFor: null, role: { not: 'DELETED' } },
       orderBy: [{ isActive: 'desc' }, { joinedAt: 'asc' }],
     });
 

@@ -100,6 +100,7 @@ export type Person = {
   id: string;
   name: string;
   isActive: boolean;
+  deleted?: boolean;
   contact: Profile | null;
   originTag?: string;
 };
@@ -124,9 +125,13 @@ export function clearRoad(r: Rider): Rider {
 
 export function refreshOrigins(trip: Trip, people: Person[]): Trip {
   if (trip.locked) return trip;
-  const riders = trip.riders.map((r) =>
-    r.road && r.road.originTag !== people.find((p) => p.id === r.memberId)?.originTag ? clearRoad(r) : r,
-  );
+  const riders = trip.riders.map((r) => {
+    if (!r.road) return r;
+    const person = people.find((p) => p.id === r.memberId);
+    // An anonymized participant can no longer be routed. Retain the saved mileage.
+    if (person?.deleted || r.road.originTag === person?.originTag) return r;
+    return clearRoad(r);
+  });
   return { ...trip, riders };
 }
 

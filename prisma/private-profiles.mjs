@@ -5,7 +5,8 @@ import { PrismaClient } from '@prisma/client';
 const prisma = new PrismaClient();
 try {
   await prisma.$transaction(async tx => {
-    const legacy = await tx.member.findMany({ where: { credential: null }, orderBy: { joinedAt: 'asc' } });
+    // Deleted accounts intentionally have no credential and must stay anonymous.
+    const legacy = await tx.member.findMany({ where: { credential: null, role: { not: 'DELETED' } }, orderBy: { joinedAt: 'asc' } });
     if (!legacy.length) return;
     const taken = new Set((await tx.member.findMany({ select: { name: true } })).map(m => m.name));
     let number = 1;

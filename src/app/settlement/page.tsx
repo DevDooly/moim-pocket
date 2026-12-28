@@ -48,7 +48,7 @@ function draft(event: TravelEvent, people: Person[]): Trip {
         destination: event.address?.trim() || (/^https?:/i.test(event.location || '') ? '' : event.location?.slice(0, 250) || ''),
         mode: 'fund',
         riders: people
-          .filter((p) => event.rsvps.some((r) => r.memberId === p.id))
+          .filter((p) => !p.deleted && event.rsvps.some((r) => r.memberId === p.id))
           .map((p) => rider(p.id)),
         costs: [],
         locked: false,
@@ -88,7 +88,10 @@ function Workspace() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const current = events.find((e) => e.id === id);
-  const name = (key: string) => people.find((m) => m.id === key)?.name || '모임통장';
+  const deleted = new Map(people.filter((p) => p.deleted).map((p, i, all) =>
+    [p.id, all.length > 1 ? '삭제된 회원 ' + (i + 1) : '삭제된 회원'],
+  ));
+  const name = (key: string) => deleted.get(key) || people.find((m) => m.id === key)?.name || '모임통장';
   const routes = useRoadLookup(configured && !trip?.locked, people, (memberId, road) => {
     setTrip((t) =>
       t && !t.locked
@@ -104,7 +107,7 @@ function Workspace() {
     setMessage('');
   });
   const routing = routes.count > 0;
-  const drivers = trip?.riders.filter((r) => r.mode === '자차') ?? [];
+  const drivers = trip?.riders.filter((r) => r.mode === '자차' && !deleted.has(r.memberId)) ?? [];
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     request(api)
@@ -182,13 +185,19 @@ function Workspace() {
     setMessage('');
     setError('');
   }
+  function routeChanged(r: Rider): Rider {
+    // A changed route cannot be queried again without the deleted member's address.
+    if (deleted.has(r.memberId) && r.road) return { ...r, road: undefined, manualKm: r.km > 0 };
+    return clearRoad(r);
+  }
   function editDriver(r: Rider, patch: Partial<Rider>, recalculate = false) {
     if (!trip || trip.locked) return;
     if (patch.mode || patch.waypoints) routes.reset(r.memberId);
-    const update = (x: Rider) => ({ ...(patch.waypoints ? clearRoad(x) : x), ...patch });
+    const update = (x: Rider) => ({ ...(patch.waypoints ? routeChanged(x) : x), ...patch });
     // Another driver's lookup can finish while this driver is being edited.
     change((t) => ({ riders: t.riders.map((x) => (x.memberId === r.memberId ? update(x) : x)) }));
-    if (patch.mode === '자차' || recalculate) routes.lookup(trip.destination, update(r));
+    if (!deleted.has(r.memberId) && (patch.mode === '자차' || recalculate))
+      routes.lookup(trip.destination, update(r));
   }
   function submit(action: string, extra: Record<string, unknown> = {}) {
     run(async () => {
@@ -214,7 +223,9 @@ function Workspace() {
       ...trip,
       locked,
       riders: trip?.riders.map((r) =>
-        r.mode === '자차' ? r : { ...r, waypoints: undefined, road: undefined, km: 0, manualKm: false },
+        r.mode === '자차' || deleted.has(r.memberId)
+          ? r
+          : { ...r, waypoints: undefined, road: undefined, km: 0, manualKm: false },
       ),
     });
     if (!parsed.success) {
@@ -239,7 +250,7 @@ function Workspace() {
   }
   const summary = trip ? summarize(trip) : null;
   const ids = trip?.riders.map((r) => r.memberId) || [];
-  const roster = people.filter((p) => !p.replacedBy);
+  const roster = people.filter((p) => !p.replacedBy && !p.deleted);
   const historical = new Set(people.filter((p) => p.replacedBy && ids.includes(p.id)).map((p) => p.replacedBy));
   const remaining = summary?.transfers.filter((x) => !trip?.paid.includes(x.key)) || [];
   return (
@@ -385,7 +396,7 @@ function Workspace() {
                               routes.reset();
                               change({
                                 destination: e.target.value,
-                                riders: trip.riders.map(clearRoad),
+                                riders: trip.riders.map(routeChanged),
                               });
                             }}
                             onBlur={(e) => {
@@ -400,7 +411,7 @@ function Workspace() {
                         </label>
                         <div className="flex gap-3 flex-wrap">
                           {people
-                            .filter((p) => (p.isActive && !historical.has(p.id)) || ids.includes(p.id))
+                            .filter((p) => (p.isActive && !p.deleted && !historical.has(p.id)) || ids.includes(p.id))
                             .map((p) => (
                               <label key={p.id}>
                                 <input
@@ -414,6 +425,8 @@ function Workspace() {
                                       setError('이 회원의 사비를 먼저 옮기거나 삭제하세요.');
                                       return;
                                     }
+                                    if (p.deleted && !e.target.checked &&
+                                      !confirm('삭제된 회원을 정산에서 제외하면 다시 추가할 수 없습니다. 제외할까요?')) return;
                                     routes.reset(p.id);
                                     const selected = e.target.checked;
                                     change((t) => ({
@@ -423,10 +436,16 @@ function Workspace() {
                                     }));
                                   }}
                                 />
-                                {p.name}{p.replacedBy ? ' (연결 전 기록)' : ''}
+                                {name(p.id)}{p.replacedBy ? ' (연결 전 기록)' : ''}
                               </label>
                             ))}
                         </div>
+                        {ids.some(k => deleted.has(k)) && (
+                          <p className="rounded-xl bg-amber-50 p-3 text-sm">
+                            삭제된 회원의 기존 비용과 거리는 정산에 남습니다. 집 주소와 계좌는 삭제되었습니다.
+                            {!trip.locked && ' 이동 경로가 바뀌면 저장된 거리를 확인하고 실거리를 직접 수정하세요.'}
+                          </p>
+                        )}
                         <p>
                           운전자만 자차를 선택하세요. 등록한 차종이 있으면 자동으로 채워집니다. 휘발유 차량은
                           고급유 권장 여부와 무관하게 일반유로 계산합니다.
@@ -501,7 +520,7 @@ function Workspace() {
                             address={people.find((p) => p.id === r.memberId)?.contact?.address || ''}
                             vehicle={people.find((p) => p.id === r.memberId)?.contact?.vehicle}
                             destination={trip.destination}
-                            configured={configured}
+                            configured={configured && !deleted.has(r.memberId)}
                             locked={trip.locked}
                             calculating={routes.calculating(r.memberId)}
                             routeError={routes.error(r.memberId)}
@@ -707,6 +726,8 @@ function Workspace() {
                                       </button>
                                     </div>
                                   </>
+                                ) : deleted.has(x.to) ? (
+                                  <p>삭제된 회원의 입금 계좌는 별도로 확인하세요.</p>
                                 ) : (
                                   <button onClick={() => setTab(2)}>받는 분 은행 · 계좌 등록</button>
                                 )}

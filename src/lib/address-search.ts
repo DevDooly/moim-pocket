@@ -6,6 +6,7 @@ const lastPage = 45;
 const inputSchema = z.object({
   query: z.string().trim().min(2).max(100).regex(/^[^\p{Cc}]+$/u),
   page: z.number().int().min(1).max(lastPage).default(1),
+  purpose: z.literal('attraction').optional(),
 }).strict();
 
 const text = z.string().trim().nullish();
@@ -18,6 +19,7 @@ const kakaoPage = z.object({
     road_address: z.object({ address_name: text, building_name: text, zone_no: text }).nullish(),
     road_address_name: text,
     place_name: text,
+    category_group_code: text,
   })),
 });
 
@@ -44,7 +46,7 @@ function searchTerm(value: string) {
   return base(clean) || clean.replace(/[\s,]+\d+\s*(?:동|호|층).*$/, '').trim();
 }
 
-function addresses(data: z.infer<typeof kakaoPage>, type: 'address' | 'keyword', page: number) {
+function addresses(data: z.infer<typeof kakaoPage>, type: 'address' | 'keyword', page: number, attraction = false) {
   const seen = new Set<string>();
   const results = [];
   for (const doc of data.documents) {
@@ -57,7 +59,8 @@ function addresses(data: z.infer<typeof kakaoPage>, type: 'address' | 'keyword',
     seen.add(address);
     const building = doc.road_address?.building_name || doc.place_name || '';
     const zone = doc.road_address?.zone_no || '';
-    results.push({ address, road, lot, building, postcode: /^\d{5}$/.test(zone) ? zone : '' });
+    results.push({ address, road, lot, building, postcode: /^\d{5}$/.test(zone) ? zone : '',
+      ...(attraction && doc.category_group_code === 'AT4' && { attraction: true }) });
   }
   const hasMore = !data.meta.is_end && page < lastPage && (type === 'address' || page * pageSize < 45);
   return { results, hasMore };
@@ -67,6 +70,7 @@ export async function searchAddresses(body: unknown) {
   const parsed = inputSchema.safeParse(body);
   if (!parsed.success) throw invalid();
   const query = searchTerm(parsed.data.query);
+  const attraction = parsed.data.purpose === 'attraction';
   if (query.length < 2) throw invalid();
   const key = process.env.KAKAO_REST_API_KEY?.trim();
   if (!key) throw new AddressSearchError(503, '카카오 주소 검색이 설정되지 않았습니다.');
@@ -87,11 +91,20 @@ export async function searchAddresses(body: unknown) {
     if (!response.ok) throw unavailable();
     const data = kakaoPage.safeParse(await response.json());
     if (!data.success) throw unavailable();
-    return addresses(data.data, type, page);
+    if (attraction) {
+      // Do not pick a restaurant, cafe, accommodation or convenience store named after a landmark.
+      data.data.documents = data.data.documents.filter(doc =>
+        !['FD6', 'CE7', 'AD5', 'CS2'].includes(doc.category_group_code || ''));
+    }
+    return addresses(data.data, type, page, attraction);
   }
 
   try {
     const page = parsed.data.page;
+    if (attraction) {
+      if ((page - 1) * pageSize >= 45) return { results: [], hasMore: false };
+      return await request('keyword', page);
+    }
     // Select the provider by the first page so later pages never switch to unrelated places.
     const first = await request('address', 1);
     if (first.results.length) {

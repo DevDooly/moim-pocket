@@ -37,6 +37,7 @@ async function syncLocalGalleryFolder() {
     if (!fs.existsSync(uploadDir)) return;
 
     const firstMember = await prisma.member.findFirst({
+      where: { isActive: true, treasurerFor: null },
       orderBy: { joinedAt: 'asc' },
     });
     if (!firstMember) return;

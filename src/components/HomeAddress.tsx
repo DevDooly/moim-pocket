@@ -139,11 +139,12 @@ function SearchDialog({ choose, close, initial }: { choose: (address: string) =>
   );
 }
 
-export function HomeAddress({ value, onChange, purpose = 'home', place = '' }: {
+export function HomeAddress({ value, onChange, purpose = 'home', place = '', onEdit }: {
   value: string;
   onChange: (value: string) => void;
   purpose?: 'home' | 'destination';
   place?: string;
+  onEdit?: () => void;
 }) {
   const destination = purpose === 'destination';
   const label = destination ? '여행지 주소' : '집 주소';
@@ -162,7 +163,7 @@ export function HomeAddress({ value, onChange, purpose = 'home', place = '' }: {
         <label className="text-sm font-semibold text-slate-700" htmlFor={id}>{label}</label>
         <div className="flex items-center gap-2">
           {value && <button type="button" className="text-xs font-medium text-slate-500" onClick={() => { onChange(''); setManual(false); }}>지우기</button>}
-          {!manual && <button type="button" className="text-xs font-semibold text-blue-700" onClick={() => setManual(true)}>{value ? '직접 수정' : '직접 입력'}</button>}
+          {!manual && <button type="button" className="text-xs font-semibold text-blue-700" onClick={() => { onEdit?.(); setManual(true); }}>{value ? '직접 수정' : '직접 입력'}</button>}
         </div>
       </div>
       <div className="mt-1.5 flex items-center gap-2">
@@ -174,7 +175,7 @@ export function HomeAddress({ value, onChange, purpose = 'home', place = '' }: {
         <button type="button" ref={trigger} id={manual ? undefined : id}
           aria-haspopup="dialog" aria-label={label + (value ? ' 변경 검색' : ' 검색')}
           className={'flex min-h-12 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-left text-sm font-semibold text-slate-800 hover:border-slate-400 ' + (manual ? 'shrink-0' : 'w-full')}
-          onClick={() => setOpen(true)}>
+          onClick={() => { onEdit?.(); setOpen(true); }}>
           <Search size={17} className="shrink-0" />
           {!manual && <span className="min-w-0 flex-1 break-words">{value || (destination ? '카카오맵에서 여행지 주소 검색' : '카카오로 주소 검색')}</span>}
           {manual ? '검색' : value ? <span className="shrink-0 text-xs text-blue-700">다시 검색</span> : <ChevronRight size={16} />}

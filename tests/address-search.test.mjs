@@ -69,6 +69,19 @@ test('주소 검색에 정확한 번지가 없으면 건물명을 검색하고 �
   ]);
 });
 
+test('추천지는 장소명으로 바로 조회하고 동명 음식점을 제외한다', async t => {
+  const calls = stub(t, () => response([
+    { address_name: lot, place_name: '가상산', category_group_code: 'FD6' },
+    { address_name: road, place_name: '가상산', category_group_code: 'AT4' },
+  ]));
+  const data = await searchAddresses({ query: '가상시 가상산', purpose: 'attraction' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], '/v2/local/search/keyword.json');
+  assert.equal(data.results.length, 1);
+  assert.equal(data.results[0].address, road);
+  assert.equal(data.results[0].attraction, true);
+});
+
 test('다음 주소 페이지가 비어도 다른 곳의 키워드 검색으로 넘어가지 않는다', async t => {
   const calls = stub(t, i => i === 1 ? response([doc], false) : response([]));
   assert.deepEqual(await searchAddresses({ query: '모임로', page: 2 }), { results: [], hasMore: false });

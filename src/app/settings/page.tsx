@@ -7,6 +7,7 @@ import {
   UserPlus,
   UserCheck,
   UserX,
+  Trash2,
   Database,
   Download,
   Upload,
@@ -28,6 +29,8 @@ export default function SettingsPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [editing, setEditing] = useState<Member | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Member | null>(null);
+  const [deleted, setDeleted] = useState(false);
   const [savingSetting, setSavingSetting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -94,6 +97,9 @@ export default function SettingsPage() {
 
   const saveMember = async (body: Record<string, string | boolean>) => {
     if (!isAdmin || busy) return;
+    setDeleting(null);
+    setDeleted(false);
+    setSavedId(null);
     setBusy(true);
     setTemporary(null);
     setError('');
@@ -104,6 +110,12 @@ export default function SettingsPage() {
         body: JSON.stringify(body),
       });
       if (!res.ok) return setError((await res.json()).error || '회원 정보를 저장하지 못했습니다.');
+      if (body.action === 'delete_member') {
+        setMembers(previous => previous.filter(row => row.id !== body.id));
+        setDeleted(true);
+        await reloadIdentity().catch(() => setError('삭제를 완료했습니다. 최신 목록은 새로고침해서 확인하세요.'));
+        return;
+      }
       if (body.action === 'add_member') setNewMemberName('');
       await fetchSettings();
       await refreshBootstrap();
@@ -282,7 +294,7 @@ export default function SettingsPage() {
           {isAdmin && (
             <p className="text-xs text-slate-500 mt-1 leading-relaxed">
               총무가 추가한 회원이나 개인 PIN을 잊은 회원에게는 본인 확인 후 임시 PIN을 발급하세요.
-              24시간 안에 로그인하면서 새 PIN으로 바꿔야 합니다. 휴면 처리해도 장부 기록은 유지됩니다.
+              24시간 안에 로그인하면서 새 PIN으로 바꿔야 합니다. 휴면 회원은 복구하거나 삭제할 수 있습니다.
             </p>
           )}
         </div>
@@ -320,6 +332,7 @@ export default function SettingsPage() {
         )}
 
         {error && <p className="text-xs text-rose-700" role="alert">{error}</p>}
+        {isAdmin && deleted && <p className="text-xs font-medium text-emerald-700" role="status">회원 삭제를 완료했습니다.</p>}
         <div className="divide-y divide-slate-100">
           {members.map((member) => (
             <div
@@ -346,11 +359,11 @@ export default function SettingsPage() {
                 )}
               </div>
 
-              {isAdmin && (
+              {isAdmin && deleting?.id !== member.id && (
                 <div className="flex flex-wrap justify-end items-center gap-1.5 ml-auto">
                   <button
                     type="button"
-                    onClick={() => { setSavedId(null); setTemporary(null); setError(''); setEditing(member); }}
+                    onClick={() => { setDeleting(null); setDeleted(false); setSavedId(null); setTemporary(null); setError(''); setEditing(member); }}
                     disabled={busy}
                     aria-label={`${member.name} 정보 보기·수정`}
                     className="inline-flex items-center gap-1 px-2 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 font-bold text-[11px] text-blue-800 disabled:opacity-50"
@@ -369,10 +382,11 @@ export default function SettingsPage() {
                       임시 PIN 발급
                     </button>
                   )}
-                  {member.id !== currentMember?.id && (
+                  {member.id !== currentMember?.id && member.id !== treasurer && (
                     <button
                       onClick={() => saveMember({ action: 'update_member', id: member.id, isActive: !member.isActive })}
                       disabled={busy}
+                      aria-label={`${member.name} ${member.isActive ? '휴면처리' : '복구'}`}
                       className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-lg font-bold text-[11px] ${
                         member.isActive
                           ? 'bg-rose-50 text-rose-600 hover:bg-rose-100'
@@ -383,6 +397,36 @@ export default function SettingsPage() {
                       {member.isActive ? '휴면처리' : '복구'}
                     </button>
                   )}
+                  {!member.isActive && member.id !== currentMember?.id && member.id !== treasurer && (
+                    <button type="button" disabled={busy} aria-label={`${member.name} 회원 삭제`}
+                      onClick={() => {
+                        setDeleting(member);
+                        setDeleted(false);
+                        setTemporary(null);
+                        setError('');
+                        setSavedId(null);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-2 text-[11px] font-bold text-rose-700 hover:bg-rose-100">
+                      <Trash2 className="h-3 w-3" />삭제
+                    </button>
+                  )}
+                </div>
+              )}
+              {isAdmin && !member.isActive && deleting?.id === member.id && (
+                <div className="w-full space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-rose-950"
+                  role="group" aria-label="휴면 회원 삭제 확인"
+                  onKeyDown={event => { if (event.key === 'Escape') setDeleting(null); }}>
+                  <p className="break-words font-extrabold">{deleting.name}님{deleting.role === 'ADMIN' ? '의 총무 계정' : '의 회원 계정'}을 삭제할까요?</p>
+                  <p className="leading-5">개인정보와 로그인 정보는 삭제되며 복구할 수 없습니다. 기존 장부와 정산 등에는 ‘삭제된 회원’으로 남습니다. 작성한 글과 메모는 유지됩니다.</p>
+                  <div className="flex justify-end gap-2">
+                    <button type="button" className="rounded-xl bg-white px-4 py-2.5 font-bold"
+                      onClick={() => setDeleting(null)}>취소</button>
+                    <button type="button" disabled={busy}
+                      onClick={() => saveMember({ action: 'delete_member', id: deleting.id, expectedName: deleting.name })}
+                      className="rounded-xl bg-rose-700 px-4 py-2.5 font-bold text-white disabled:opacity-50">
+                      영구 삭제
+                    </button>
+                  </div>
                 </div>
               )}
               {isAdmin && savedId === member.id && (
