@@ -1,3 +1,4 @@
+import { forbidden, isAdmin } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
@@ -30,7 +31,8 @@ function findSampleExcelPath(): string | null {
   return null;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!isAdmin(req)) return forbidden();
   try {
     const setting = await ensureGroupSetting();
     const samplePath = findSampleExcelPath();
@@ -38,11 +40,10 @@ export async function GET() {
     return NextResponse.json({
       hasSampleFile: Boolean(samplePath),
       sampleFileName: samplePath ? path.basename(samplePath) : null,
-      excelPassword: setting.excelPassword || '890803',
+      hasExcelPassword: Boolean(setting.excelPassword),
       imapHost: setting.imapHost || 'imap.naver.com',
       imapPort: setting.imapPort || 993,
       imapUser: setting.imapUser || '',
-      imapPass: setting.imapPass || '',
       hasImapPass: Boolean(setting.imapPass),
     });
   } catch (error) {
@@ -52,6 +53,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const token = process.env.KAKAO_WEBHOOK_TOKEN;
+  const admin = isAdmin(req);
+  if (!admin && (!token || req.headers.get('authorization') !== 'Bearer ' + token)) return forbidden();
   try {
     const setting = await ensureGroupSetting();
     const contentType = req.headers.get('content-type') || '';
@@ -61,7 +65,7 @@ export async function POST(req: NextRequest) {
       const formData = await req.formData();
       const file = formData.get('file') as File | null;
       const password = String(
-        formData.get('password') ?? setting.excelPassword ?? '890803'
+        formData.get('password') || setting.excelPassword
       ).trim();
       const autoRegisterMembers = formData.get('autoRegisterMembers') !== 'false';
 
@@ -75,7 +79,7 @@ export async function POST(req: NextRequest) {
         autoRegisterMembers,
       });
 
-      if (password && password !== setting.excelPassword) {
+      if (admin && password && password !== setting.excelPassword) {
         await prisma.groupSetting.update({
           where: { id: 'default' },
           data: { excelPassword: password },
@@ -93,7 +97,8 @@ export async function POST(req: NextRequest) {
     // 2. application/json (서버 샘플 파일 가져오기 / IMAP 이메일 가져오기 / 외부 웹훅)
     const body = await req.json();
     const { mode } = body;
-    const password = String(body.password ?? setting.excelPassword ?? '890803').trim();
+    if (!admin && mode !== 'webhook') return forbidden();
+    const password = String(body.password || setting.excelPassword).trim();
     const autoRegisterMembers = body.autoRegisterMembers !== false;
 
     // (A) 프로젝트 폴더 내 예시 파일(카카오뱅크_거래내역_N0402748125_2026111819260112.xlsx) 즉시 가져오기
@@ -118,6 +123,16 @@ export async function POST(req: NextRequest) {
         filename: path.basename(samplePath),
         ...result,
       });
+    }
+
+    // Never forward a stored credential to a different mailbox or server.
+    if (mode === 'imap' || mode === 'save_config') {
+      const changed = String(body.imapHost ?? setting.imapHost).trim() !== setting.imapHost ||
+        Number(body.imapPort ?? setting.imapPort) !== setting.imapPort ||
+        String(body.imapUser ?? setting.imapUser).trim() !== setting.imapUser;
+      if (changed && setting.imapPass && !String(body.imapPass ?? '').trim()) {
+        return NextResponse.json({ error: '메일 설정 변경 시 비밀번호를 다시 입력하세요.' }, { status: 400 });
+      }
     }
 
     // (B) 이메일(IMAP) 메일함에서 최신 카카오뱅크 엑셀 첨부파일 자동 수신 및 반영
@@ -162,7 +177,7 @@ export async function POST(req: NextRequest) {
 
     // (C) IMAP 설정만 저장
     if (mode === 'save_config') {
-      const updated = await prisma.groupSetting.update({
+      await prisma.groupSetting.update({
         where: { id: 'default' },
         data: {
           excelPassword: password,
@@ -175,7 +190,7 @@ export async function POST(req: NextRequest) {
               : undefined,
         },
       });
-      return NextResponse.json({ ok: true, setting: updated });
+      return NextResponse.json({ ok: true });
     }
 
     // (D) 외부 이메일 웹훅 (Base64 첨부파일 수신)
@@ -195,11 +210,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ error: '지원하지 않는 요청 모드입니다.' }, { status: 400 });
-  } catch (error: any) {
-    console.error('Kakao import POST error:', error);
-    return NextResponse.json(
-      { error: error?.message || '카카오뱅크 엑셀 처리 중 오류가 발생했습니다.' },
-      { status: 400 }
-    );
+  } catch {
+    return NextResponse.json({ error: '파일이나 메일 설정, 비밀번호를 확인해주세요.' }, { status: 400 });
   }
 }

@@ -1,3 +1,4 @@
+import { adminSession, isAdmin } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 
 export async function POST(req: NextRequest) {
@@ -5,8 +6,9 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { action, pin } = body;
 
+    if (action === 'logout') return adminSession(req, false);
     const groupPin = process.env.GROUP_PIN || '1234';
-    const adminPin = process.env.ADMIN_PIN || '9999';
+    const adminPin = process.env.ADMIN_PIN?.trim();
 
     if (action === 'verify_group') {
       if (String(pin).trim() === String(groupPin).trim()) {
@@ -19,8 +21,8 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'verify_admin') {
-      if (String(pin).trim() === String(adminPin).trim()) {
-        return NextResponse.json({ ok: true, isAdmin: true });
+      if (adminPin && typeof pin === "string" && pin.trim() === adminPin) {
+        return adminSession(req, true);
       }
       return NextResponse.json(
         { ok: false, message: '총무 인증 코드(ADMIN_PIN)가 올바르지 않습니다.' },
@@ -33,4 +35,8 @@ export async function POST(req: NextRequest) {
     console.error('Auth API Error:', error);
     return NextResponse.json({ ok: false, message: '서버 오류가 발생했습니다.' }, { status: 500 });
   }
+}
+
+export function GET(req: NextRequest) {
+  return NextResponse.json({ isAdmin: isAdmin(req) });
 }

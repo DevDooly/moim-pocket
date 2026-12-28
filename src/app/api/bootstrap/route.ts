@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma, ensureGroupSetting } from '@/lib/prisma';
+import { prisma, ensureGroupSetting, publicSetting } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
@@ -75,7 +75,7 @@ export async function GET(req: NextRequest) {
     });
 
     return NextResponse.json({
-      setting,
+      setting: publicSetting(setting),
       members,
       summary: {
         totalBalance,

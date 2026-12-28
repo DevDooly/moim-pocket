@@ -27,7 +27,7 @@ export async function fetchLatestKakaoExcelFromImap(
 
   return new Promise((resolve, reject) => {
     const socket = tls.connect(
-      { host, port, rejectUnauthorized: false },
+      { host, port, servername: host, rejectUnauthorized: true },
       () => {}
     );
 

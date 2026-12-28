@@ -6,3 +6,5 @@ data
 *.db-journal
 npm-debug.log*
 README.md
+
+.env*

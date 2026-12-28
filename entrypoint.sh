@@ -2,6 +2,7 @@
 set -e
 
 mkdir -p /app/data/uploads
+[ -f /app/data/gyemoim.db ] || touch /app/data/gyemoim.db
 
 echo "📦 Prisma DB 스키마 동기화 중 (npx prisma db push)..."
 node ./node_modules/prisma/build/index.js db push --skip-generate

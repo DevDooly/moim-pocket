@@ -1,5 +1,6 @@
+import { forbidden, isAdmin } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma, ensureGroupSetting } from '@/lib/prisma';
+import { prisma, ensureGroupSetting, publicSetting } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +18,7 @@ export async function GET() {
       orderBy: [{ isNotice: 'desc' }, { createdAt: 'desc' }],
     });
 
-    return NextResponse.json({ setting, posts });
+    return NextResponse.json({ setting: publicSetting(setting), posts });
   } catch (error) {
     console.error('Board GET error:', error);
     return NextResponse.json({ error: '게시판을 불러오지 못했습니다.' }, { status: 500 });
@@ -29,6 +30,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { action } = body;
 
+    if ((action === 'update_rules' || action === 'toggle_notice') && !isAdmin(req)) return forbidden();
     if (action === 'update_rules') {
       const { rulesMarkdown } = body;
       await ensureGroupSetting();
@@ -36,7 +38,7 @@ export async function POST(req: NextRequest) {
         where: { id: 'default' },
         data: { rulesMarkdown: String(rulesMarkdown || '') },
       });
-      return NextResponse.json({ ok: true, setting: updated });
+      return NextResponse.json({ ok: true, setting: publicSetting(updated) });
     }
 
     if (action === 'create_post') {

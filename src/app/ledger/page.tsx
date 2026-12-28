@@ -73,7 +73,9 @@ export default function LedgerPage() {
   // 카카오뱅크 엑셀 / 이메일 가져오기 모달 상태
   const [showKakaoModal, setShowKakaoModal] = useState(false);
   const [kakaoTab, setKakaoTab] = useState<'file' | 'imap' | 'webhook'>('file');
-  const [excelPassword, setExcelPassword] = useState('890803');
+  const [excelPassword, setExcelPassword] = useState('');
+  const [hasExcelPassword, setHasExcelPassword] = useState(false);
+  const [hasImapPass, setHasImapPass] = useState(false);
   const [autoRegisterMembers, setAutoRegisterMembers] = useState(true);
   const [hasSampleFile, setHasSampleFile] = useState(false);
   const [sampleFileName, setSampleFileName] = useState<string | null>(null);
@@ -106,54 +108,34 @@ export default function LedgerPage() {
 
   const fetchKakaoImportConfig = useCallback(async () => {
     try {
-      // 로컬 스토리지에 최근 입력값이 있으면 우선 복원
-      const savedLocal = localStorage.getItem('gyemoim_imap_config');
-      if (savedLocal) {
-        try {
-          const parsedLocal = JSON.parse(savedLocal);
-          if (parsedLocal.excelPassword) setExcelPassword(parsedLocal.excelPassword);
-          if (parsedLocal.imapHost) setImapHost(parsedLocal.imapHost);
-          if (parsedLocal.imapPort) setImapPort(Number(parsedLocal.imapPort));
-          if (parsedLocal.imapUser) setImapUser(parsedLocal.imapUser);
-          if (parsedLocal.imapPass) setImapPass(parsedLocal.imapPass);
-        } catch {}
-      }
-
       const res = await fetch('/api/import/kakao', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
       setHasSampleFile(Boolean(data.hasSampleFile));
       setSampleFileName(data.sampleFileName || null);
-      if (data.excelPassword) setExcelPassword(data.excelPassword);
+      setHasExcelPassword(Boolean(data.hasExcelPassword));
       if (data.imapHost) setImapHost(data.imapHost);
       if (data.imapPort) setImapPort(Number(data.imapPort));
       if (data.imapUser) setImapUser(data.imapUser);
-      if (data.imapPass) setImapPass(data.imapPass);
+      setHasImapPass(Boolean(data.hasImapPass));
     } catch (e) {
       console.error(e);
     }
   }, []);
 
-  // 입력값 변경 시 로컬 스토리지에 즉시 자동 보존 (모달을 닫거나 새로고침해도 유지)
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        'gyemoim_imap_config',
-        JSON.stringify({
-          excelPassword,
-          imapHost,
-          imapPort,
-          imapUser,
-          imapPass,
-        })
-      );
-    } catch {}
-  }, [excelPassword, imapHost, imapPort, imapUser, imapPass]);
-
   useEffect(() => {
     fetchLedger(year);
-    fetchKakaoImportConfig();
-  }, [year, fetchLedger, fetchKakaoImportConfig]);
+  }, [year, fetchLedger]);
+
+  useEffect(() => {
+    if (isAdmin && showKakaoModal) {
+      fetchKakaoImportConfig();
+    } else {
+      setExcelPassword('');
+      setImapPass('');
+      if (!isAdmin) setShowKakaoModal(false);
+    }
+  }, [isAdmin, showKakaoModal, fetchKakaoImportConfig]);
 
   const activeMembers = members.filter((m) => m.isActive);
 
@@ -795,7 +777,7 @@ export default function LedgerPage() {
       )}
 
       {/* 카카오뱅크 엑셀 / 이메일 자동 가져오기 모달 */}
-      {showKakaoModal && (
+      {isAdmin && showKakaoModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl space-y-4 my-8">
             <div className="flex items-center justify-between">
@@ -858,10 +840,10 @@ export default function LedgerPage() {
                   카카오뱅크 엑셀 비밀번호 (생년월일 6자리)
                 </label>
                 <input
-                  type="text"
+                  type="password"
                   value={excelPassword}
                   onChange={(e) => setExcelPassword(e.target.value)}
-                  placeholder="예: 890803"
+                  placeholder={hasExcelPassword ? '저장됨' : '6자리 입력'}
                   className="w-36 px-3 py-1.5 rounded-xl border border-slate-300 bg-white font-extrabold text-center tracking-widest text-slate-900"
                 />
               </div>
@@ -890,7 +872,7 @@ export default function LedgerPage() {
                       : '클릭하여 카카오뱅크 엑셀(.xlsx / .csv) 파일 선택'}
                   </span>
                   <span className="text-[11px] text-slate-400 mt-1">
-                    이메일로 받은 원본 암호화 엑셀 파일을 그대로 업로드하면 서버가 비밀번호({excelPassword})로 자동 복호화합니다
+                    이메일로 받은 원본 암호화 엑셀 파일을 그대로 업로드하면 서버가 입력하거나 저장한 비밀번호로 자동 복호화합니다
                   </span>
                   <input
                     type="file"
@@ -909,7 +891,7 @@ export default function LedgerPage() {
                         프로젝트 폴더 내 예시 엑셀 파일 감지됨!
                       </span>
                       <span className="text-[10px] px-2 py-0.5 rounded bg-white/10 text-slate-300">
-                        비밀번호: {excelPassword}
+                        엑셀 비밀번호 사용
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-300 break-all">{sampleFileName}</p>
@@ -1007,9 +989,9 @@ export default function LedgerPage() {
                       type="password"
                       value={imapPass}
                       onChange={(e) => setImapPass(e.target.value)}
-                      placeholder="최근 사용한 비밀번호 자동 유지"
+                      placeholder={hasImapPass ? '비워 두면 저장된 비밀번호 사용' : '비밀번호 입력'}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                      required
+                      required={!hasImapPass}
                     />
                   </div>
                 </div>
@@ -1037,12 +1019,13 @@ export default function LedgerPage() {
                   <span>서버 직접 수신 API (`POST /api/import/kakao`)</span>
                 </div>
                 <p className="text-slate-600 leading-relaxed">
-                  Cloudflare Email Routing, Make, n8n, 또는 모바일 자동화에서 카카오뱅크 이메일 첨부파일을 서버로 바로 쏘면 즉시 복호화 및 장부 반영이 수행됩니다.
+                  서버에 KAKAO_WEBHOOK_TOKEN을 설정한 뒤 Cloudflare Email Routing, Make, n8n, 또는 모바일 자동화에서 카카오뱅크 이메일 첨부파일을 서버로 바로 쏘면 즉시 복호화 및 장부 반영이 수행됩니다.
                 </p>
                 <pre className="bg-slate-900 text-slate-100 p-3 rounded-xl overflow-x-auto text-[11px]">
-{`curl -X POST http://서버주소:3000/api/import/kakao \\
+{`curl -X POST https://서버주소/api/import/kakao \\
+  -H "Authorization: Bearer $KAKAO_WEBHOOK_TOKEN" \\
   -F "file=@카카오뱅크_거래내역.xlsx" \\
-  -F "password=${excelPassword}"`}
+  -F "password=$EXCEL_PASSWORD"`}
                 </pre>
               </div>
             )}

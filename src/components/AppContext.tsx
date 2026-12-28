@@ -73,9 +73,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const savedVerified = localStorage.getItem('gyemoim_group_verified') === 'true';
-    const savedAdmin = localStorage.getItem('gyemoim_is_admin') === 'true';
+    localStorage.removeItem('gyemoim_imap_config');
+    localStorage.removeItem('gyemoim_is_admin');
     setIsGroupVerified(savedVerified);
-    setIsAdmin(savedAdmin);
+    fetch('/api/auth', { cache: 'no-store' })
+      .then(r => r.json())
+      .then(data => setIsAdmin(data.isAdmin === true))
+      .catch(() => setIsAdmin(false));
     setIsHydrated(true);
     refreshBootstrap();
   }, [refreshBootstrap]);
@@ -100,13 +104,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const selectMember = (member: Member) => {
     localStorage.setItem('gyemoim_member_id', member.id);
     setCurrentMember(member);
-    if (member.role === 'ADMIN') {
-      localStorage.setItem('gyemoim_is_admin', 'true');
-      setIsAdmin(true);
-    }
+
   };
 
   const logoutMember = () => {
+    disableAdmin();
     localStorage.removeItem('gyemoim_member_id');
     setCurrentMember(null);
   };
@@ -114,7 +116,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const logoutAll = () => {
     localStorage.removeItem('gyemoim_group_verified');
     localStorage.removeItem('gyemoim_member_id');
-    localStorage.removeItem('gyemoim_is_admin');
+    disableAdmin();
     document.cookie = 'gyemoim_group_verified=; path=/; max-age=0';
     setIsGroupVerified(false);
     setCurrentMember(null);
@@ -129,7 +131,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     const data = await res.json();
     if (res.ok && data.ok) {
-      localStorage.setItem('gyemoim_is_admin', 'true');
       setIsAdmin(true);
       return { ok: true };
     }
@@ -137,7 +138,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const disableAdmin = () => {
-    localStorage.removeItem('gyemoim_is_admin');
+    void fetch('/api/auth', { method: 'POST', body: JSON.stringify({ action: 'logout' }), keepalive: true });
     setIsAdmin(false);
   };
 

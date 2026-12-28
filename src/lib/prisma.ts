@@ -36,3 +36,7 @@ export async function ensureGroupSetting() {
 
   return setting;
 }
+
+export function publicSetting({ id, groupName, bankAccount, monthlyFee, rulesMarkdown }: import('@prisma/client').GroupSetting) {
+  return { id, groupName, bankAccount, monthlyFee, rulesMarkdown };
+}

@@ -27,11 +27,15 @@
 
 ---
 
+총무 권한은 PIN 인증 후 8시간 동안 유지되며 서버를 재시작하면 해제됩니다. 외부 파일 업로드와 webhook 모드는 서버에 별도로 KAKAO_WEBHOOK_TOKEN을 지정하고 Authorization 헤더에 Bearer 토큰을 보내야 합니다.
+
 ## 🚀 빠른 실행 방법 (Docker Compose 권장)
+
+먼저 `.env.local`에 `ADMIN_PIN`을 설정하세요. 로컬에서 `npm run db:push`를 실행하면 미설정 시 임의의 총무 코드를 생성합니다.
 
 ```bash
 # 1. 기본 갤러리 저장 경로(/media/rudy/moim-gallery)로 컨테이너 빌드 및 실행
-docker compose up -d --build
+docker compose --env-file .env.local up -d --build
 
 # 2. (선택) 원하는 호스트 갤러리 폴더 경로를 직접 지정하여 실행할 때
 GALLERY_HOST_PATH=/media/rudy/my-custom-gallery docker compose up -d
@@ -48,7 +52,7 @@ docker logs -f gyemoim-dashboard
 브라우저에서 **`http://localhost:3000`** 으로 접속합니다.
 
 - **기본 일반 멤버 입장 코드 (`GROUP_PIN`):** `1234`
-- **기본 총무(관리자) 전환 코드 (`ADMIN_PIN`):** `9999`
+- **총무(관리자) 전환 코드 (`ADMIN_PIN`):** `.env.local` 참조
 
 ---
 
@@ -59,7 +63,7 @@ docker logs -f gyemoim-dashboard
 npm install
 
 # 2. SQLite 스키마 동기화 및 시드 데이터 생성
-npx prisma db push
+npm run db:push
 npm run db:seed
 
 # 3. 개발 서버 실행

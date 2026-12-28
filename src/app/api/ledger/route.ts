@@ -1,5 +1,6 @@
+import { forbidden, isAdmin } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma, ensureGroupSetting } from '@/lib/prisma';
+import { prisma, ensureGroupSetting, publicSetting } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       year,
-      setting,
+      setting: publicSetting(setting),
       members,
       duesRecords,
       transactions,
@@ -42,6 +43,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!isAdmin(req)) return forbidden();
   try {
     const body = await req.json();
     const { action } = body;
@@ -217,6 +219,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  if (!isAdmin(req)) return forbidden();
   try {
     const body = await req.json();
     const {
@@ -258,6 +261,7 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  if (!isAdmin(req)) return forbidden();
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');

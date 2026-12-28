@@ -120,12 +120,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <ChevronRight className="w-4 h-4" />
             </button>
 
-            <div className="pt-2 text-center">
-              <p className="text-[11px] text-slate-400">
-                초기 데모 입장 코드: <span className="font-semibold text-slate-600">1234</span> / 총무 코드:{' '}
-                <span className="font-semibold text-slate-600">9999</span>
-              </p>
-            </div>
+
           </form>
         </div>
       </div>
@@ -194,6 +189,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (!res.ok) {
       setAdminPinError(res.message || '총무 코드가 올바르지 않습니다.');
     } else {
+      setAdminPinInput('');
       setAdminPinInput('');
       setShowAdminModal(false);
     }
@@ -552,7 +548,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 inputMode="numeric"
                 value={adminPinInput}
                 onChange={(e) => setAdminPinInput(e.target.value)}
-                placeholder="총무 코드 입력 (기본: 9999)"
+                placeholder="총무 코드 입력"
                 className="w-full px-4 py-3 text-center text-lg font-bold tracking-widest rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
                 autoFocus
                 required

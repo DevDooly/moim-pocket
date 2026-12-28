@@ -1,10 +1,12 @@
+import { forbidden, isAdmin } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import { getSqliteDbPath } from '@/lib/storage';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!isAdmin(req)) return forbidden();
   try {
     const dbPath = getSqliteDbPath();
 
@@ -32,6 +34,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (!isAdmin(req)) return forbidden();
   try {
     const formData = await req.formData();
     const file = formData.get('file') as File | null;

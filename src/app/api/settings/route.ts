@@ -1,5 +1,6 @@
+import { forbidden, isAdmin } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma, ensureGroupSetting } from '@/lib/prisma';
+import { prisma, ensureGroupSetting, publicSetting } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,7 +11,7 @@ export async function GET() {
       orderBy: [{ isActive: 'desc' }, { joinedAt: 'asc' }],
     });
 
-    return NextResponse.json({ setting, members });
+    return NextResponse.json({ setting: publicSetting(setting), members });
   } catch (error) {
     console.error('Settings GET error:', error);
     return NextResponse.json({ error: '설정 정보를 불러오지 못했습니다.' }, { status: 500 });
@@ -18,6 +19,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (!isAdmin(req)) return forbidden();
   try {
     const body = await req.json();
     const { action } = body;
@@ -36,7 +38,7 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      return NextResponse.json({ ok: true, setting: updated });
+      return NextResponse.json({ ok: true, setting: publicSetting(updated) });
     }
 
     if (action === 'add_member') {
