@@ -150,14 +150,22 @@ async function main() {
   await admin.rotate('auth', { action: 'logout' });
   await checkMode(admin, a, false, true);
   await admin.post('settings', link(b), 403);
-  await admin.post('auth', { ...elevate, pin: freshPin() }, 401);
-  await admin.get('settlement', 403);
   await admin.rotate('auth', { action: 'logout_member' });
   await admin.get('profile', 403);
   await admin.post('profile', login(a));
   await checkMode(admin, a, false, true);
+  const manageB = 'settings/member?id=' + encodeURIComponent(b.id);
+  await admin.get(manageB, 403);
+  await admin.post('auth', { ...elevate, pin: freshPin() }, 401);
+  await checkMode(admin, a, false, true);
+  await admin.get(manageB, 403);
   await admin.rotate('auth', elevate);
-  console.log('PASS linked treasurer login, member mode, personal PIN login and session rotation');
+  const elevated = await checkMode(admin, a, true, true);
+  assert(elevated.treasurerMemberId === a.id, 'Elevation changed the linked member');
+  const managed = await admin.get(manageB);
+  assert(managed.member.id === b.id && managed.member.name === b.nickname &&
+    managed.contact.realName === b.contact.realName, 'Elevated member could not access member management');
+  console.log('PASS personal login, denied elevation, same-member elevation and member management access');
 
   await admin.post('settings', { ...link(b), pin: b.pin }, 400);
   assert((await admin.get('settings')).treasurerMemberId === a.id, 'Failed replacement lost existing link');

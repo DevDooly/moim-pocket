@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { KeyRound, RefreshCw, Save, UserRound } from 'lucide-react';
 import { useApp } from '@/components/AppContext';
+import { TreasurerMode } from '@/components/TreasurerMode';
 import {
   NewPinFields, PinField, ProfileError, ProfileFields, type PrivateContact,
   readNewPin, readProfile, requestProfile, submitClass,
@@ -129,6 +130,7 @@ function MyDetails({ memberId }: { memberId: string }) {
           <p className="text-xs text-slate-500">닉네임과 정산에 사용할 정보를 관리하세요.</p>
         </div>
       </header>
+      <TreasurerMode />
       {notice?.success && feedback('profile')}
       <form autoComplete="off" onSubmit={e => submit(e, 'profile')} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <fieldset disabled={!!saving} className="min-w-0 space-y-5">

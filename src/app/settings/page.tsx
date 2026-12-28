@@ -17,6 +17,7 @@ import {
 import { type Member, useApp } from '@/components/AppContext';
 import { TreasurerProfile } from './TreasurerProfile';
 import { MemberEditor } from './MemberEditor';
+import { TreasurerMode } from '@/components/TreasurerMode';
 
 export default function SettingsPage() {
   const { currentMember, isAdmin, canElevate, refreshBootstrap, reloadIdentity, logoutAll } = useApp();
@@ -189,15 +190,14 @@ export default function SettingsPage() {
         </Link>
       </div>
 
-      {!isAdmin && (
+      {!isAdmin && canElevate && <TreasurerMode />}
+      {!isAdmin && !canElevate && (
         <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 flex items-center gap-3 text-xs text-amber-900">
           <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0" />
           <div>
             <p className="font-extrabold">총무 전용 설정 페이지 안내</p>
             <p className="text-amber-700 mt-0.5">
-              {canElevate
-                ? '총무 모드를 켜면 모임 정보 수정, 회원 관리와 DB 백업이 가능합니다.'
-                : '모임 설정은 총무가 관리합니다. 본인의 연락처와 계좌는 내 정보에서 수정할 수 있습니다.'}
+              모임 설정은 총무가 관리합니다. 본인의 연락처와 계좌는 내 정보에서 수정할 수 있습니다.
             </p>
           </div>
         </div>

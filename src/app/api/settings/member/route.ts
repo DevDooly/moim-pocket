@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { forbidden, identity, isAdmin, isLive, privateJson } from '@/lib/admin';
 import { nickname, nicknameTaken } from '@/lib/nickname';
 import { prisma } from '@/lib/prisma';
+import { activeTreasurer } from '@/lib/treasurer';
 import { profile } from '@/lib/trip';
 
 export const dynamic = 'force-dynamic';
@@ -33,12 +34,7 @@ async function memberProfile(req: NextRequest, id: string, changes?: z.infer<typ
     const result = await prisma.$transaction(async tx => {
       // A linked treasurer has separate login and participant IDs.
       const admin = await tx.member.findFirst({
-        where: {
-          id: adminId, isActive: true, role: 'ADMIN',
-          treasurerFor: me.id === adminId ? null : {
-            memberId: me.id, member: { role: 'MEMBER', isActive: true },
-          },
-        },
+        where: activeTreasurer(adminId, me.id),
         select: { id: true },
       });
       if (!admin || !validSession()) return 'denied';

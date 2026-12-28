@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useApp } from './AppContext';
 import MemberGate from './MemberGate';
+import { TreasurerPrompt } from './TreasurerMode';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const {
@@ -50,12 +51,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [adminPinError, setAdminPinError] = useState('');
 
   useEffect(() => {
-    if (!currentMember) setShowAdminModal(false);
-    if (!currentMember || !showAdminModal) {
+    if (!currentMember || !canElevate || isAdmin) setShowAdminModal(false);
+    if (!currentMember || !showAdminModal || !canElevate || isAdmin) {
       setAdminPinInput('');
       setAdminPinError('');
     }
-  }, [currentMember, showAdminModal]);
+  }, [currentMember, showAdminModal, canElevate, isAdmin]);
 
   if (!isHydrated) {
     return (
@@ -282,7 +283,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               ) : (
                 <span className="shrink-0 px-2 py-0.5 text-[11px] font-semibold rounded-lg bg-white/10 text-slate-300">
-                  일반 멤버
+                  {canElevate ? '회원 모드' : '일반 멤버'}
                 </span>
               )}
             </div>
@@ -299,20 +300,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ) : canElevate ? (
                 <button
                   onClick={() => setShowAdminModal(true)}
-                  className="flex-1 py-1.5 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition flex items-center justify-center gap-1"
+                  className="flex-auto py-1.5 px-2.5 rounded-xl bg-[#FEE500] hover:bg-yellow-300 text-slate-900 text-xs font-bold transition flex items-center justify-center gap-1"
                 >
-                  <ShieldAlert className="w-3.5 h-3.5 text-[#FEE500]" />
-                  <span>총무 모드 전환</span>
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <span>총무로 전환</span>
                 </button>
               ) : null}
 
               <button
                 onClick={logoutMember}
-                className="flex-1 flex items-center justify-center gap-1 p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 transition text-xs font-semibold"
+                className="flex-1 flex items-center justify-center gap-1 whitespace-nowrap p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 transition text-xs font-semibold"
                 title="현재 회원 로그아웃 및 전환"
               >
                 <UserCheck className="w-4 h-4" />
-                {canElevate ? '전환' : '회원 전환'}
+                회원 전환
               </button>
             </div>
           </div>
@@ -401,11 +402,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : canElevate ? (
               <button
                 onClick={() => setShowAdminModal(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
+                className="inline-flex items-center gap-1 px-2 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-[#FEE500] text-xs font-bold transition"
                 title="총무 코드 입력"
               >
-                <ShieldAlert className="w-3.5 h-3.5 text-slate-500" />
-                <span>총무전환</span>
+                <ShieldAlert className="hidden min-[380px]:block w-3.5 h-3.5" />
+                <span>총무로 전환</span>
               </button>
             ) : null}
 
@@ -454,7 +455,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* 반응형 본문 컨테이너 (모바일은 패딩 컴팩트, PC는 최대 7xl 와이드 컨테이너) */}
         <main key={currentMember.id + ':' + isAdmin} className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 lg:py-8 space-y-6">
-          {children}
+          <TreasurerPrompt.Provider value={canElevate && !isAdmin ? () => setShowAdminModal(true) : null}>
+            {children}
+          </TreasurerPrompt.Provider>
         </main>
 
         {/* 모바일 전용 하단 고정 탭 바 (lg 미만에서만 표시) */}
@@ -482,21 +485,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* 총무 모드 PIN 입력 모달 */}
-      {canElevate && showAdminModal && (
+      {canElevate && !isAdmin && showAdminModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-2xl space-y-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="treasurer-prompt-title"
+            className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-9 h-9 rounded-xl bg-[#FEE500] text-slate-900 flex items-center justify-center">
                   <Sparkles className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 text-base">총무(관리자) 모드 전환</h3>
-                  <p className="text-xs text-slate-500">총무 전용 인증 코드를 입력하세요</p>
+                  <h3 id="treasurer-prompt-title" className="font-bold text-slate-900 text-base">총무로 전환</h3>
+                  <p className="text-xs text-slate-500">총무 코드를 입력하세요.</p>
                 </div>
               </div>
               <button
                 onClick={() => setShowAdminModal(false)}
+                aria-label="총무 전환 닫기"
                 disabled={isSubmitting}
                 className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400"
               >
@@ -509,6 +514,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 type="password"
                 inputMode="numeric"
                 value={adminPinInput}
+                aria-label="총무 코드"
+                autoComplete="off"
                 onChange={(e) => setAdminPinInput(e.target.value)}
                 placeholder="총무 코드 입력"
                 className="w-full px-4 py-3 text-center text-lg font-bold tracking-widest rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
@@ -516,7 +523,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 required
               />
               {adminPinError && (
-                <p className="text-xs text-rose-600 font-medium text-center">{adminPinError}</p>
+                <p role="alert" className="text-xs text-rose-600 font-medium text-center">{adminPinError}</p>
               )}
               <div className="flex gap-2">
                 <button

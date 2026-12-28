@@ -3,6 +3,8 @@ import {
   allowAttempt, checkAdminCode, clearAttempts, forbidden, groupRequired, identity,
   isAdmin, isGroupVerified, isLive, newSession, privateJson, tooMany, matchesCode,
 } from '@/lib/admin';
+import { prisma } from '@/lib/prisma';
+import { activeTreasurer } from '@/lib/treasurer';
 
 export async function POST(req: NextRequest) {
   if (req.headers.get('sec-fetch-site') === 'cross-site') return forbidden();
@@ -23,7 +25,13 @@ export async function POST(req: NextRequest) {
   if (action === 'logout') return newSession(req, user);
   if (action === 'verify_admin') {
     if (!user?.adminId) return forbidden();
-    return checkAdminCode(pin) ?? newSession(req, user, true);
+    const denied = checkAdminCode(pin);
+    if (denied) return denied;
+    const admin = await prisma.member.findFirst({
+      where: activeTreasurer(user.adminId, user.id), select: { id: true },
+    });
+    if (!admin || identity(req) !== user) return forbidden();
+    return newSession(req, user, true);
   }
   return privateJson({ ok: false, message: '잘못된 요청입니다.' }, 400);
 }

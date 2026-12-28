@@ -10,6 +10,15 @@ const action = z.discriminatedUnion('action', [
 ]);
 const conflict = () => privateJson({ error: '연결 상태가 바뀌었어요. 새로고침 후 다시 시도하세요.' }, 409);
 
+export function activeTreasurer(adminId: string, memberId: string): Prisma.MemberWhereInput {
+  return {
+    id: adminId, isActive: true, role: 'ADMIN',
+    treasurerFor: memberId === adminId ? null : {
+      memberId, member: { role: 'MEMBER', isActive: true },
+    },
+  };
+}
+
 export async function changeTreasurer(req: NextRequest, input: unknown) {
   const me = identity(req);
   const adminId = me?.adminId;
