@@ -75,23 +75,77 @@ export function specsFor(model: Vehicle[], year: number) {
       || b.release - a.release || a.name.localeCompare(b.name, 'ko', { numeric: true }));
 }
 
-export function vehicleLabel(v: Vehicle, year: number) {
+type Efficiency = Pick<Vehicle, 'make' | 'family' | 'fuel' | 'efficiency' | 'electric'>;
+type VehicleGroup = Efficiency & { year: number; members: Vehicle[] };
+
+export function efficiencyLabel(v: Efficiency) {
+  return v.electric
+    ? 'PHEV · 휘발유 ' + v.efficiency + ' km/L · 전기 ' + v.electric + ' km/kWh'
+    : v.fuel + ' · ' + v.efficiency + ' km/' + fuelUnit(v.fuel);
+}
+
+function groupLabel(v: Efficiency, year: number) {
+  return v.make + ' ' + v.family + (year ? ' ' + year + '년식' : '') + ' · ' + efficiencyLabel(v);
+}
+
+// Apply search and trim filters first. A group carries only shared values, so
+// selecting one never assigns a particular engine, wheel size or receipt ID.
+export function vehicleGroups(visible: Vehicle[], year: number) {
+  const groups = new Map<string, VehicleGroup>();
+  for (const v of visible) {
+    const modelYear = v.year || year;
+    const key = groupLabel(v, modelYear);
+    const existing = groups.get(key);
+    if (existing) existing.members.push(v);
+    else {
+      const { make, family, fuel, efficiency, electric } = v;
+      groups.set(key, { make, family, fuel, efficiency, electric, year: modelYear, members: [v] });
+    }
+  }
+  return [...groups.values()];
+}
+
+export function vehicleLabel(v: Vehicle | VehicleGroup, year: number) {
   const modelYear = v.year || year;
+  if ('members' in v) return groupLabel(v, modelYear);
   return [v.name.startsWith(v.make + ' ') ? '' : v.make, modelYear ? modelYear + '년식' : '', v.name].filter(Boolean).join(' ');
 }
 
 // Keep the profile and settlement columns human readable, including the user's year.
 // The KEA receipt code distinguishes identical trim names with different certifications.
-export function vehicleValue(v: Vehicle, year: number) {
-  return vehicleLabel(v, year) + ' [KEA:' + v.id + ']';
+export function vehicleValue(v: Vehicle | VehicleGroup, year: number) {
+  return vehicleLabel(v, year) + ' [KEA:' + ('members' in v ? 'GROUP' : v.id) + ']';
 }
 
+let byEfficiency: Map<string, Vehicle[]> | undefined;
+
 export function resolveVehicle(value: string) {
-  const match = value.match(/ \[KEA:(\d{9})\]$/);
-  const spec = match && byId.get(match[1]);
-  if (!spec) return;
+  const match = value.match(/ \[KEA:(\d{9}|GROUP)\]$/);
+  if (!match) return;
   const year = Number(value.match(/(?:^| )(\d{4})년식 /)?.[1] || 0);
-  if (vehicleValue(spec, year) === value && (!year || (year <= maxYear && (spec.year || spec.release <= year)))) {
+  if (year > maxYear) return;
+  if (match[1] === 'GROUP') {
+    // Match the shared efficiency against the catalog, independent of result
+    // ordering or the user's previous text filter. Never trust a typed rate.
+    if (!byEfficiency) {
+      byEfficiency = new Map();
+      for (const v of catalog) {
+        const key = groupLabel(v, 0);
+        const rows = byEfficiency.get(key);
+        if (rows) rows.push(v);
+        else byEfficiency.set(key, [v]);
+      }
+    }
+    const key = value.slice(0, -match[0].length).replace(/ \d{4}년식 /, ' ');
+    const rows = byEfficiency.get(key);
+    if (!rows) return;
+    const eligible = year ? specsFor(rows, year) : rows.filter(v => !v.year);
+    const [spec] = vehicleGroups(eligible, year);
+    if (spec && vehicleValue(spec, year) === value) return { spec, year };
+    return;
+  }
+  const spec = byId.get(match[1]);
+  if (spec && vehicleValue(spec, year) === value && (!year || spec.year || spec.release <= year)) {
     return { spec, year };
   }
 }

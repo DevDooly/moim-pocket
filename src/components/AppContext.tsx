@@ -23,6 +23,7 @@ interface AppContextType {
   isGroupVerified: boolean;
   currentMember: Member | null;
   isAdmin: boolean;
+  canElevate: boolean;
   setting: GroupSetting;
   members: Member[];
   verifyGroupPin: (pin: string) => Promise<{ ok: boolean; message?: string }>;
@@ -46,6 +47,7 @@ const anonymous = {
   isGroupVerified: false,
   currentMember: null as Member | null,
   isAdmin: false,
+  canElevate: false,
   members: [] as Member[],
   setting: defaultSetting,
 };
@@ -70,7 +72,7 @@ async function postAuth(action: 'verify_group' | 'verify_admin' | 'logout_all' |
 async function getSession() {
   const res = await fetch('/api/auth', { cache: 'no-store' });
   if (!res.ok) throw new Error('로그인 상태를 확인할 수 없습니다.');
-  return await res.json() as { isGroupVerified: boolean; memberId: string | null; isAdmin: boolean };
+  return await res.json() as { isGroupVerified: boolean; memberId: string | null; isAdmin: boolean; canElevate: boolean };
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -102,7 +104,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setIdentity({
         isGroupVerified: true,
         currentMember,
-        isAdmin: currentMember?.role === 'ADMIN' && session.isAdmin === true,
+        isAdmin: !!currentMember && session.isAdmin === true,
+        canElevate: !!currentMember && session.canElevate === true,
         members,
         setting: { ...defaultSetting, ...data.setting },
       });
@@ -162,7 +165,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const session = await getSession();
         if (!active || current !== version.current) return;
         if (session.isGroupVerified !== true) return lock();
-        if (session.memberId !== (identity.currentMember?.id ?? null) || session.isAdmin !== identity.isAdmin) {
+        if (session.memberId !== (identity.currentMember?.id ?? null) || session.isAdmin !== identity.isAdmin || session.canElevate !== identity.canElevate) {
           setSuspended(true);
           await refreshBootstrap();
         }

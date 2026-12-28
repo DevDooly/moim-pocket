@@ -2,6 +2,7 @@ import { forbidden, memberRequired, isAdmin, identity, revokeMember, privateJson
 import { nickname, nicknameTaken } from '@/lib/nickname';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, ensureGroupSetting, publicSetting } from '@/lib/prisma';
+import { changeTreasurer } from '@/lib/treasurer';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,10 +11,16 @@ export async function GET(req: NextRequest) {
   try {
     const setting = await ensureGroupSetting();
     const members = await prisma.member.findMany({
+      where: { treasurerFor: null },
       orderBy: [{ isActive: 'desc' }, { joinedAt: 'asc' }],
     });
 
-    return NextResponse.json({ setting: publicSetting(setting), members });
+    const user = identity(req);
+    if (!user) return memberRequired();
+    return privateJson({
+      setting: publicSetting(setting), members,
+      ...(isAdmin(req) ? { treasurerMemberId: user.adminId === user.id ? null : user.id } : {}),
+    });
   } catch (error) {
     console.error('Settings GET error:', error);
     return NextResponse.json({ error: '설정 정보를 불러오지 못했습니다.' }, { status: 500 });
@@ -21,10 +28,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isAdmin(req)) return forbidden();
+  if (!isAdmin(req) || req.headers.get('sec-fetch-site') === 'cross-site' ||
+      !req.headers.get('content-type')?.startsWith('application/json')) return forbidden();
   try {
     const body = await req.json();
     const { action } = body;
+    if (action === 'link_treasurer' || action === 'unlink_treasurer') return await changeTreasurer(req, body);
 
     if (action === 'update_setting') {
       const { groupName, bankAccount, monthlyFee, rulesMarkdown } = body;
@@ -51,7 +60,7 @@ export async function POST(req: NextRequest) {
       if (!add && typeof id !== 'string') return privateJson({ error: '회원 ID를 확인해주세요.' }, 400);
       if ((role !== undefined && !['MEMBER', 'ADMIN'].includes(role)) || (isActive !== undefined && typeof isActive !== 'boolean'))
         return privateJson({ error: '회원 상태를 확인해주세요.' }, 400);
-      if (!add && id === identity(req)?.id && (role === 'MEMBER' || isActive === false)) {
+      if (!add && (id === identity(req)?.id || id === identity(req)?.adminId) && (role !== undefined || isActive === false)) {
         return privateJson({ error: '현재 로그인한 총무의 권한은 해제할 수 없습니다.' }, 400);
       }
       const member = await prisma.$transaction(async tx => {
@@ -59,7 +68,10 @@ export async function POST(req: NextRequest) {
         if (add) return tx.member.create({
           data: { name: parsed.data!, role: role ?? 'MEMBER', credential: { create: {} } },
         });
-        const current = await tx.member.findUniqueOrThrow({ where: { id } });
+        const current = await tx.member.findUniqueOrThrow({
+          where: { id }, select: { role: true, treasurerOf: true, treasurerFor: true },
+        });
+        if ((current.treasurerOf || current.treasurerFor) && (role !== undefined || isActive === false)) return 'linked';
         if ((role && role !== current.role) || isActive === false) {
           await tx.memberCredential.updateMany({
             where: { memberId: id }, data: { pinHash: null, temporaryUntil: null },
@@ -67,6 +79,7 @@ export async function POST(req: NextRequest) {
         }
         return tx.member.update({ where: { id }, data: { name: parsed.data, role, isActive } });
       });
+      if (member === 'linked') return privateJson({ error: '총무 회원 연결을 먼저 해제하세요.' }, 409);
       if (!member) return privateJson({ error: '이미 사용 중인 닉네임입니다.' }, 409);
       if (!add && (isActive === false || role !== undefined)) revokeMember(id);
       return privateJson({ ok: true, member });

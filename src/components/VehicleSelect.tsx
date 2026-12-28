@@ -55,9 +55,15 @@ export function VehicleSelect({ initial = '', className, onSelect }: Props) {
         </label>
       ) : preset && !onSelect ? (
         <div className="rounded-xl bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-900">
-          {selected && <div>{selected.spec.year ? '공단 모델연도 ' + selected.spec.year + '년' : selected.spec.release + '년 출시 · 공단 연식 미표기'} · {selected.spec.tags}</div>}
-          <strong>{selected?.spec.electric ? 'PHEV · ' : ''}{preset[1]} · 공인 복합{preset[1] === '전기' ? '전비' : '연비'} {preset[2]} km/{fuelUnit(preset[1])}
-            {selected?.spec.electric ? ' · 전기 ' + selected.spec.electric + ' km/kWh' : ''}</strong>
+          {selected && 'members' in selected.spec ? (
+            <strong>같은 연비·전비의 사양을 묶어 선택했습니다.</strong>
+          ) : (
+            <>
+              {selected && 'id' in selected.spec && <div>{selected.spec.year ? '공단 모델연도 ' + selected.spec.year + '년' : selected.spec.release + '년 출시 · 공단 연식 미표기'} · {selected.spec.tags}</div>}
+              <strong>{selected?.spec.electric ? 'PHEV · ' : ''}{preset[1]} · 공인 복합{preset[1] === '전기' ? '전비' : '연비'} {preset[2]} km/{fuelUnit(preset[1])}
+                {selected?.spec.electric ? ' · 전기 ' + selected.spec.electric + ' km/kWh' : ''}</strong>
+            </>
+          )}
           <a href={preset[3]} target="_blank" rel="noreferrer" className="ml-2 underline">{selected ? '한국에너지공단' : '제조사 제원'} ↗</a>
         </div>
       ) : null}

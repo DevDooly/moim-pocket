@@ -31,6 +31,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     isGroupVerified,
     currentMember,
     isAdmin,
+    canElevate,
     setting,
     verifyGroupPin,
     logoutMember,
@@ -149,8 +150,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setShowAdminModal(false);
     }
   };
-
-  const canElevate = currentMember.role === 'ADMIN';
 
   // 모바일 하단 메뉴
   const mobileNavItems = [
@@ -272,7 +271,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="mt-5 p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <span className="text-[11px] text-slate-400 block">현재 접속 멤버</span>
+                <span className="text-[11px] text-slate-400 block">{isAdmin && currentMember.role === 'MEMBER' ? '총무 · 연결된 회원' : '현재 접속 멤버'}</span>
                 <span className="block truncate font-extrabold text-sm text-white">
                   {currentMember.name}님
                 </span>
@@ -295,7 +294,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   className="flex-1 py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center justify-center gap-1"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>총무모드 해제</span>
+                  <span>총무 모드 끄기</span>
                 </button>
               ) : canElevate ? (
                 <button
@@ -393,7 +392,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 onClick={disableAdmin}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-sm hover:bg-emerald-700 transition"
-                title="클릭 시 일반 멤버 모드로 전환"
+                title={currentMember.name + '님으로 일반 회원 모드 전환'}
+                aria-label="총무 모드 끄기"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>총무 ON</span>

@@ -479,7 +479,7 @@ export async function importKakaoTransactionsToDb(
     if (!realName) return null;
     return prisma.$transaction(async tx => {
       const matches = await tx.memberContact.findMany({
-        where: { realName },
+        where: { realName, member: { treasurerFor: null } },
         select: { member: { select: { id: true, isActive: true } } },
         take: 2,
       });

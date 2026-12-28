@@ -2,6 +2,7 @@ import { forbidden, memberRequired, isAdmin, identity } from '@/lib/admin';
 import { transactionsForViewer } from '@/lib/public-ledger';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { activeParticipant, canParticipate, linkedLogins, previousResponders } from '@/lib/roster';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,16 +24,24 @@ export async function GET(req: NextRequest) {
     });
 
     const members = await prisma.member.findMany({
-      where: { isActive: true },
+      where: activeParticipant,
       orderBy: { joinedAt: 'asc' },
     });
 
     const admin = isAdmin(req);
+    const links = await linkedLogins();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
     return NextResponse.json({
-      events: events.map(event => ({
-        ...event,
-        transactions: transactionsForViewer(event.transactions, admin),
-      })),
+      events: events.map(event => {
+        const archived = previousResponders(links, event.rsvps, (event.endAt ?? event.startAt) < today);
+        return {
+          ...event,
+          rsvps: event.rsvps.filter((r) => !archived.has(r.memberId)),
+          previousRsvps: event.rsvps.filter((r) => archived.has(r.memberId)),
+          transactions: transactionsForViewer(event.transactions, admin),
+        };
+      }),
       members,
     });
   } catch (error) {
@@ -72,6 +81,7 @@ export async function POST(req: NextRequest) {
       if (!eventId || !memberId || !status) {
         return NextResponse.json({ error: '필수 파라미터가 누락되었습니다.' }, { status: 400 });
       }
+      if (!(await canParticipate(memberId))) return forbidden();
 
       const rsvp = await prisma.eventRsvp.upsert({
         where: {

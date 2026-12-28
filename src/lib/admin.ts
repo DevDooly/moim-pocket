@@ -1,7 +1,9 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 
-type Identity = { id: string; role: string };
+// The active participant is always the personal profile when a treasurer is linked.
+// adminId is set by the server from the DB link, never by the client.
+type Identity = { id: string; role: string; adminId?: string };
 type Session = { groupUntil: number; memberUntil: number; member: Identity | null; admin: boolean };
 type Bucket = { count: number; until: number };
 const state = globalThis as typeof globalThis & {
@@ -42,7 +44,7 @@ export function identity(req: NextRequest) {
 
 export function isAdmin(req: NextRequest) {
   const s = session(req);
-  return s?.member?.role === 'ADMIN' && s.admin;
+  return !!s?.member?.adminId && s.admin;
 }
 
 export function privateJson(data: unknown, status = 200) {
@@ -58,12 +60,13 @@ export function newSession(req: NextRequest, member: Identity | null, admin = fa
   for (const [k, s] of sessions) if (s.groupUntil <= now) sessions.delete(k);
   const token = leave ? '' : randomBytes(32).toString('hex');
   const groupUntil = previous?.groupUntil ?? now + lifetime * 1000;
-  const adminEnabled = !!member && member.role === 'ADMIN' && admin;
+  const adminId = member?.role === 'ADMIN' ? member.id : member?.adminId;
+  const adminEnabled = !!adminId && admin;
   if (!leave) sessions.set(key(req, token), {
     groupUntil, memberUntil: now + memberMs,
-    member: member ? { id: member.id, role: member.role } : null, admin: adminEnabled,
+    member: member ? { id: member.id, role: member.role, adminId } : null, admin: adminEnabled,
   });
-  const res = privateJson({ ok: true, isAdmin: adminEnabled, memberId: member?.id ?? null });
+  const res = privateJson({ ok: true, isAdmin: adminEnabled, memberId: member?.id ?? null, canElevate: !!adminId });
   res.cookies.set(cookie, token, {
     httpOnly: true, sameSite: 'strict', path: '/', maxAge: leave ? 0 : Math.ceil((groupUntil - now) / 1000),
     secure: isLive(req) || req.nextUrl.protocol === 'https:',
@@ -71,8 +74,9 @@ export function newSession(req: NextRequest, member: Identity | null, admin = fa
   return res;
 }
 
-export function revokeMember(id: string) {
-  for (const [k, s] of sessions) if (s.member?.id === id) sessions.delete(k);
+export function revokeMember(id: string, rotating?: NextRequest) {
+  const keep = rotating && key(rotating);
+  for (const [k, s] of sessions) if (k !== keep && (s.member?.id === id || s.member?.adminId === id)) sessions.delete(k);
 }
 
 export function resetSessions() {

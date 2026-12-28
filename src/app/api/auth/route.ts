@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   if (action === 'logout_member') return newSession(req, null);
   if (action === 'logout') return newSession(req, user);
   if (action === 'verify_admin') {
-    if (user?.role !== 'ADMIN') return forbidden();
+    if (!user?.adminId) return forbidden();
     return checkAdminCode(pin) ?? newSession(req, user, true);
   }
   return privateJson({ ok: false, message: '잘못된 요청입니다.' }, 400);
@@ -31,5 +31,6 @@ export async function POST(req: NextRequest) {
 export function GET(req: NextRequest) {
   return privateJson({
     isAdmin: isAdmin(req), isGroupVerified: isGroupVerified(req), memberId: identity(req)?.id ?? null,
+    canElevate: !!identity(req)?.adminId,
   });
 }

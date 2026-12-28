@@ -14,7 +14,10 @@ export async function GET(req: NextRequest) {
   if (!isAdmin(req)) return forbidden();
   const [people, events] = await Promise.all([
     prisma.member.findMany({
-      select: { id: true, name: true, isActive: true, contact: true },
+      select: {
+        id: true, name: true, isActive: true, contact: true,
+        treasurerFor: { select: { memberId: true } },
+      },
       orderBy: { joinedAt: 'asc' },
     }),
     prisma.event.findMany({
@@ -24,14 +27,29 @@ export async function GET(req: NextRequest) {
         title: true,
         startAt: true,
         location: true,
-        rsvps: { where: { status: 'ATTEND' }, select: { memberId: true } },
+        rsvps: { where: { status: 'ATTEND', member: { treasurerFor: null } }, select: { memberId: true } },
         transactions: { where: { type: 'EXPENSE' }, select: { amount: true, description: true } },
         settlement: { select: { data: true, version: true } },
       },
     }),
   ]);
+  // Preserve labels, route origins and transfer details for saved trips only.
+  const priorRiders = new Set<string>();
+  if (people.some((p) => p.treasurerFor)) {
+    for (const event of events) {
+      if (!event.settlement) continue;
+      const trip = tripSchema.safeParse(event.settlement.data);
+      if (trip.success) for (const rider of trip.data.riders) priorRiders.add(rider.memberId);
+    }
+  }
   return response({
-    people: people.map((p) => ({ ...p, originTag: homeTag(p.contact) })),
+    people: people
+      .filter((p) => !p.treasurerFor || priorRiders.has(p.id))
+      .map(({ treasurerFor, ...p }) => ({
+        ...p,
+        ...(treasurerFor && { isActive: false, replacedBy: treasurerFor.memberId }),
+        originTag: homeTag(p.contact),
+      })),
     events,
     roadsEnabled: roadsEnabled(),
   });
@@ -57,6 +75,7 @@ export async function POST(req: NextRequest) {
   try {
     if (cmd.action === 'contact') {
       const { memberId, version, ...fields } = cmd.contact;
+      if (!(await prisma.member.count({ where: { id: memberId, treasurerFor: null } }))) return conflict();
       if (!version) await prisma.memberContact.create({ data: { memberId, ...fields } });
       else {
         const result = await prisma.memberContact.updateMany({
@@ -78,11 +97,19 @@ export async function POST(req: NextRequest) {
     if (cmd.action === 'save') {
       if (saved?.locked || cmd.trip.paid.length) return conflict();
       data = cmd.trip;
+      const previous = new Set(saved?.riders.map((r) => r.memberId));
+      const requested = data.riders.map((r) => r.memberId);
       const members = await prisma.member.findMany({
-        where: { id: { in: data.riders.map((r) => r.memberId) } },
-        select: { id: true, contact: { select: { memberId: true, address: true } } },
+        where: { id: { in: requested } },
+        select: {
+          id: true, contact: { select: { memberId: true, address: true } },
+          treasurerFor: { select: { memberId: true } },
+        },
       });
-      if (members.length !== data.riders.length)
+      if (members.length !== requested.length || members.some(({ id, treasurerFor }) =>
+        treasurerFor && (!previous.has(id) ||
+          (requested.includes(treasurerFor.memberId) && !previous.has(treasurerFor.memberId))),
+      ))
         return response({ error: '참석자 목록을 확인하세요.' }, 400);
       const origins = new Map(members.map((m) => [m.id, homeTag(m.contact)]));
       if (data.riders.some((r) => r.road && r.road.originTag !== origins.get(r.memberId))) {

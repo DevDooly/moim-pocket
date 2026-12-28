@@ -18,6 +18,7 @@ export async function GET(req: NextRequest) {
       return privateJson({ setting: { groupName: setting.groupName }, members });
     }
     const members = await prisma.member.findMany({
+      where: { treasurerFor: null },
       orderBy: [{ isActive: 'desc' }, { joinedAt: 'asc' }],
     });
 
@@ -55,7 +56,7 @@ export async function GET(req: NextRequest) {
     const recentTransactions = transactionsForViewer(allTransactions.slice(0, 3), isAdmin(req));
 
     const currentMonthDues = await prisma.duesRecord.findMany({
-      where: { year: currentYear, month: currentMonth },
+      where: { year: currentYear, month: currentMonth, member: { treasurerFor: null } },
     });
 
     const upcomingEvent = await prisma.event.findFirst({
@@ -63,7 +64,7 @@ export async function GET(req: NextRequest) {
         startAt: { gte: new Date(now.getFullYear(), now.getMonth(), now.getDate()) },
       },
       include: {
-        rsvps: { include: { member: true } },
+        rsvps: { where: { member: { treasurerFor: null } }, include: { member: true } },
       },
       orderBy: { startAt: 'asc' },
     });
@@ -72,7 +73,7 @@ export async function GET(req: NextRequest) {
       where: { isClosed: false },
       include: {
         options: {
-          include: { votes: true },
+          include: { votes: { where: { member: { treasurerFor: null } } } },
         },
       },
       orderBy: { createdAt: 'desc' },

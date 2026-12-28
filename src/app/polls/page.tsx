@@ -292,6 +292,11 @@ export default function PollsPage() {
                           투표자: {voterNames.join(', ')}
                         </p>
                       )}
+                      {!!opt.previousVotes?.length && (
+                        <p className="relative text-[11px] text-slate-500 mt-1 pl-6">
+                          연결 전 응답 (집계 제외) · {opt.previousVotes.map((v: any) => v.member.name).join(', ')}
+                        </p>
+                      )}
                     </button>
                   );
                 })}

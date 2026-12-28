@@ -1,6 +1,7 @@
 import { memberRequired, identity, forbidden, isAdmin } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { activeParticipant, canParticipate, linkedLogins, previousResponders } from '@/lib/roster';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,11 +33,25 @@ export async function GET(req: NextRequest) {
     });
 
     const activeMembers = await prisma.member.findMany({
-      where: { isActive: true },
+      where: activeParticipant,
       orderBy: { joinedAt: 'asc' },
     });
 
-    return NextResponse.json({ polls, activeMembers });
+    const links = await linkedLogins();
+    return NextResponse.json({
+      activeMembers,
+      polls: polls.map((poll) => {
+        const archived = previousResponders(links, poll.options.flatMap((o) => o.votes), poll.isClosed);
+        return {
+          ...poll,
+          options: poll.options.map((option) => ({
+            ...option,
+            votes: option.votes.filter((v) => !archived.has(v.memberId)),
+            previousVotes: option.votes.filter((v) => archived.has(v.memberId)),
+          })),
+        };
+      }),
+    });
   } catch (error) {
     console.error('Polls GET error:', error);
     return NextResponse.json({ error: '투표 목록을 불러오지 못했습니다.' }, { status: 500 });
@@ -79,7 +94,7 @@ export async function POST(req: NextRequest) {
 
     if (action === 'vote') {
       const { pollId, memberId, optionIds } = body;
-      if (memberId !== identity(req)?.id) return forbidden();
+      if (memberId !== identity(req)?.id || !(await canParticipate(memberId))) return forbidden();
       if (!pollId || !memberId || !Array.isArray(optionIds)) {
         return NextResponse.json({ error: '투표 파라미터가 올바르지 않습니다.' }, { status: 400 });
       }

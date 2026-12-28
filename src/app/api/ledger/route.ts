@@ -2,8 +2,25 @@ import { forbidden, memberRequired, isAdmin, identity } from '@/lib/admin';
 import { transactionsForViewer } from '@/lib/public-ledger';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, ensureGroupSetting, publicSetting } from '@/lib/prisma';
+import { activeParticipant } from '@/lib/roster';
 
 export const dynamic = 'force-dynamic';
+
+// Existing transactions can retain their original member after linking.
+async function canAssign(memberId: unknown, transactionId?: string) {
+  if (!memberId) return true;
+  if (typeof memberId !== 'string') return false;
+  return !!(await prisma.member.findUnique({
+    where: {
+      id: memberId,
+      OR: [
+        { treasurerFor: null },
+        ...(transactionId ? [{ transactions: { some: { id: transactionId } } }] : []),
+      ],
+    },
+    select: { id: true },
+  }));
+}
 
 export async function GET(req: NextRequest) {
   if (!identity(req)) return memberRequired();
@@ -13,6 +30,7 @@ export async function GET(req: NextRequest) {
 
     const setting = await ensureGroupSetting();
     const members = await prisma.member.findMany({
+      where: { treasurerFor: null },
       orderBy: [{ isActive: 'desc' }, { joinedAt: 'asc' }],
     });
 
@@ -58,13 +76,15 @@ export async function POST(req: NextRequest) {
       const setting = await ensureGroupSetting();
       const amount = Number(body.amount || setting.monthlyFee || 30000);
 
-      if (!year || !month || memberIds.length === 0) {
+      if (!year || !month || !memberIds.length || memberIds.some((id) => typeof id !== 'string')) {
         return NextResponse.json({ error: '연도, 월, 대상 멤버를 선택해주세요.' }, { status: 400 });
       }
 
       const targetMembers = await prisma.member.findMany({
-        where: { id: { in: memberIds } },
+        where: { id: { in: memberIds }, ...activeParticipant },
       });
+      if (targetMembers.length !== new Set(memberIds).size)
+        return NextResponse.json({ error: '납부 대상 회원을 다시 확인해주세요.' }, { status: 400 });
 
       const txDate = body.date ? new Date(body.date) : new Date(year, month - 1, 25, 12, 0);
 
@@ -125,7 +145,7 @@ export async function POST(req: NextRequest) {
       const setting = await ensureGroupSetting();
       const amount = status === 'PAID' ? Number(body.amount || setting.monthlyFee) : 0;
 
-      const member = await prisma.member.findUnique({ where: { id: memberId } });
+      const member = await prisma.member.findUnique({ where: { id: memberId, ...activeParticipant } });
       if (!member) {
         return NextResponse.json({ error: '멤버를 찾을 수 없습니다.' }, { status: 404 });
       }
@@ -181,6 +201,8 @@ export async function POST(req: NextRequest) {
 
       const parsedDate = date ? new Date(date) : new Date();
       const parsedAmount = Number(amount);
+      if (!(await canAssign(memberId)))
+        return NextResponse.json({ error: '관련 회원을 다시 확인해주세요.' }, { status: 400 });
 
       const created = await prisma.transaction.create({
         data: {
@@ -239,6 +261,9 @@ export async function PUT(req: NextRequest) {
     if (!id) {
       return NextResponse.json({ error: '거래 ID가 필요합니다.' }, { status: 400 });
     }
+
+    if (!(await canAssign(memberId, id)))
+      return NextResponse.json({ error: '관련 회원을 다시 확인해주세요.' }, { status: 400 });
 
     const updated = await prisma.transaction.update({
       where: { id },

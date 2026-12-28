@@ -340,6 +340,12 @@ export default function SchedulePage() {
 
                 {/* 상태별 멤버 명단 표시 */}
                 <div className="bg-slate-50 rounded-xl p-3 text-[11px] space-y-1">
+                  {ev.previousRsvps?.map((r: any) => (
+                    <p className="text-slate-500" key={r.id}>
+                      연결 전 응답 (집계 제외) · {r.member.name} ·{' '}
+                      {r.status === 'ATTEND' ? '참석' : r.status === 'ABSENT' ? '불참' : '미정'}
+                    </p>
+                  ))}
                   <div className="flex items-center gap-1.5">
                     <span className="font-extrabold text-emerald-700 shrink-0">참석:</span>
                     <span className="text-slate-700">

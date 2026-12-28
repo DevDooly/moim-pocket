@@ -10,6 +10,8 @@ datasource db {
 model Member {
   contact MemberContact?
   credential MemberCredential?
+  treasurerFor TreasurerLink? @relation("TreasurerLogin")
+  treasurerOf TreasurerLink? @relation("TreasurerProfile")
   id           String        @id @default(cuid())
   name         String
   role         String        @default("MEMBER") // "ADMIN" | "MEMBER"
@@ -22,6 +24,14 @@ model Member {
   posts        Post[]
   comments     Comment[]
   photos       Photo[]
+}
+
+// The login and the participating member keep independent credentials and history.
+model TreasurerLink {
+  adminId  String @id
+  memberId String @unique
+  admin    Member @relation("TreasurerLogin", fields: [adminId], references: [id], onDelete: Cascade)
+  member   Member @relation("TreasurerProfile", fields: [memberId], references: [id], onDelete: Cascade)
 }
 
 model GroupSetting {

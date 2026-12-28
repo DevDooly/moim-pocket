@@ -138,6 +138,7 @@ export default function LedgerPage() {
   }, [isAdmin, showKakaoModal, fetchKakaoImportConfig]);
 
   const activeMembers = members.filter((m) => m.isActive);
+  const previousDues = duesRecords.filter((r) => !members.some((m) => m.id === r.memberId));
 
   const getDuesStatus = (memberId: string, m: number) => {
     const rec = duesRecords.find((r) => r.memberId === memberId && r.month === m);
@@ -472,6 +473,17 @@ export default function LedgerPage() {
               </div>
             </div>
 
+            {previousDues.length > 0 && (
+              <details className="text-xs text-slate-600">
+                <summary>계정 연결 전 회비 기록 ({previousDues.length}건)</summary>
+                {previousDues.map((record) => (
+                  <p key={record.id}>
+                    {record.member.name} · {record.month}월 ·{' '}
+                    {record.status === 'PAID' ? '완납' : record.status === 'EXEMPT' ? '면제' : '미납'}
+                  </p>
+                ))}
+              </details>
+            )}
             <div className="overflow-x-auto -mx-4 px-4 pb-1">
               <table className="w-full border-collapse text-xs sm:text-sm min-w-[560px]">
                 <thead>
@@ -1195,6 +1207,11 @@ export default function LedgerPage() {
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
                   >
                     <option value="">선택 안함</option>
+                    {editingTxId && txMemberId && !members.some((m) => m.id === txMemberId) && (
+                      <option value={txMemberId}>
+                        {transactions.find((tx) => tx.id === editingTxId)?.member?.name} (기존 기록)
+                      </option>
+                    )}
                     {members.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.name}

@@ -26,6 +26,7 @@ import './trip.css';
 const won = (amount: number) => amount.toLocaleString('ko-KR') + '원';
 const tabs = ['여행 정산', '여행지 추천', '회원 정보'];
 const api = '/api/settlement';
+type Participant = Person & { replacedBy?: string };
 
 async function request(url: string, data?: unknown) {
   const res = await fetch(
@@ -74,7 +75,7 @@ export default function Page() {
 }
 
 function Workspace() {
-  const [people, setPeople] = useState<Person[]>([]);
+  const [people, setPeople] = useState<Participant[]>([]);
   const [events, setEvents] = useState<TravelEvent[]>([]);
   const [id, setId] = useState('');
   const [tab, setTab] = useState(0);
@@ -113,7 +114,7 @@ function Workspace() {
           events,
           roadsEnabled,
         }: {
-          people: Person[];
+          people: Participant[];
           events: TravelEvent[];
           roadsEnabled: boolean;
         }) => {
@@ -238,6 +239,8 @@ function Workspace() {
   }
   const summary = trip ? summarize(trip) : null;
   const ids = trip?.riders.map((r) => r.memberId) || [];
+  const roster = people.filter((p) => !p.replacedBy);
+  const historical = new Set(people.filter((p) => p.replacedBy && ids.includes(p.id)).map((p) => p.replacedBy));
   const remaining = summary?.transfers.filter((x) => !trip?.paid.includes(x.key)) || [];
   return (
     <div className="trips space-y-4">
@@ -278,7 +281,7 @@ function Workspace() {
         <fieldset disabled={busy}>
           {tab === 2 && (
             <Directory
-              people={people}
+              people={roster}
               save={(contact) =>
                 run(async () => {
                   const result = await request(api, { action: 'contact', contact });
@@ -297,8 +300,8 @@ function Workspace() {
           )}
           {tab === 1 && (
             <Planner
-              people={people}
-              initial={ids}
+              people={roster}
+              initial={roster.filter((p) => p.isActive && (ids.includes(p.id) || historical.has(p.id))).map((p) => p.id)}
               events={events}
               select={switchEvent}
               create={(title, location, date, participants) => {
@@ -396,7 +399,7 @@ function Workspace() {
                         </label>
                         <div className="flex gap-3 flex-wrap">
                           {people
-                            .filter((p) => p.isActive || ids.includes(p.id))
+                            .filter((p) => (p.isActive && !historical.has(p.id)) || ids.includes(p.id))
                             .map((p) => (
                               <label key={p.id}>
                                 <input
@@ -419,7 +422,7 @@ function Workspace() {
                                     }));
                                   }}
                                 />
-                                {p.name}
+                                {p.name}{p.replacedBy ? ' (연결 전 기록)' : ''}
                               </label>
                             ))}
                         </div>

@@ -15,9 +15,11 @@ import {
   KeyRound,
 } from 'lucide-react';
 import { type Member, useApp } from '@/components/AppContext';
+import { TreasurerProfile } from './TreasurerProfile';
 
 export default function SettingsPage() {
-  const { currentMember, isAdmin, refreshBootstrap, reloadIdentity, logoutAll } = useApp();
+  const { currentMember, isAdmin, canElevate, refreshBootstrap, reloadIdentity, logoutAll } = useApp();
+  const [treasurer, setTreasurer] = useState<string | null>();
   const [groupName, setGroupName] = useState('');
   const [bankAccount, setBankAccount] = useState('');
   const [monthlyFee, setMonthlyFee] = useState<number>(30000);
@@ -35,6 +37,7 @@ export default function SettingsPage() {
     const res = await fetch('/api/settings', { cache: 'no-store' });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || '설정을 불러오지 못했습니다.');
+    setTreasurer(data.treasurerMemberId);
     if (data.setting) {
       setGroupName(data.setting.groupName || '');
       setBankAccount(data.setting.bankAccount || '');
@@ -190,7 +193,7 @@ export default function SettingsPage() {
           <div>
             <p className="font-extrabold">총무 전용 설정 페이지 안내</p>
             <p className="text-amber-700 mt-0.5">
-              {currentMember?.role === 'ADMIN'
+              {canElevate
                 ? '총무 모드를 켜면 모임 정보 수정, 회원 관리와 DB 백업이 가능합니다.'
                 : '모임 설정은 총무가 관리합니다. 본인의 연락처와 계좌는 내 정보에서 수정할 수 있습니다.'}
             </p>
@@ -198,6 +201,7 @@ export default function SettingsPage() {
         </div>
       )}
 
+      {isAdmin && treasurer !== undefined && <TreasurerProfile members={members} linkedId={treasurer} />}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
       {/* ① 모임 기본 정보 설정 */}
       <section className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs space-y-3">
@@ -319,7 +323,7 @@ export default function SettingsPage() {
                 >
                   {member.name}
                 </span>
-                {member.role === 'ADMIN' && (
+                {(member.role === 'ADMIN' || member.id === treasurer) && (
                   <span className="shrink-0 px-1.5 py-0.5 rounded bg-[#FEE500] text-slate-900 text-[10px] font-extrabold">
                     총무
                   </span>
@@ -333,7 +337,7 @@ export default function SettingsPage() {
 
               {isAdmin && (
                 <div className="flex items-center gap-1.5 ml-auto">
-                  {member.isActive && member.role !== 'ADMIN' && (
+                  {member.isActive && member.role !== 'ADMIN' && member.id !== treasurer && (
                     <button
                       onClick={() => issuePin(member)}
                       disabled={busy}

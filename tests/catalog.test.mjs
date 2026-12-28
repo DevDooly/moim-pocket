@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { drive, fuels, problem, profile, rider, tripSchema } from '../src/lib/trip.ts';
 import {
   catalog, fuelUnit, keaUrl, makes, maxYear, resolveVehicle, specsFor,
-  suggestions, transportChange, vehicleLabel, vehiclePreset, vehicleValue,
+  suggestions, transportChange, vehicleGroups, vehicleLabel, vehiclePreset, vehicleValue,
 } from '../src/lib/vehicles.ts';
 
 test('공단 목록에 국산·수입차와 전기차가 포함되며 모든 인증번호와 표시연비가 유효하다', () => {
@@ -66,6 +66,57 @@ test('세부 모델로 자동완성을 고르면 다른 엔진의 사양은 제�
   assert.ok(specsFor(models, 2024).length);
   assert.ok(models.every(v => /520i/i.test(v.name)));
   assert.ok(catalog.some(v => v.make === hit.make && v.family === hit.family && !hit.ids.includes(v.id)));
+});
+
+test('같은 연식과 차종에서 연료·효율이 같을 때만 묶고 플러그인은 연비와 전비를 모두 비교한다', () => {
+  const base = { ...catalog[0], make: '기아', family: 'K5', year: 2024, fuel: '보통휘발유', efficiency: 12, electric: undefined };
+  const trims = [
+    base, { ...base, tags: '18인치', name: '다른 사양' },
+    { ...base, make: '현대' }, { ...base, family: 'K8' }, { ...base, year: 2023 },
+    { ...base, fuel: '경유' }, { ...base, fuel: 'LPG' }, { ...base, fuel: '전기' },
+    { ...base, fuel: '수소' }, { ...base, efficiency: 12.1 },
+    { ...base, electric: 5.2 }, { ...base, electric: 5.2, tags: '19인치' },
+    { ...base, electric: 5.1 }, { ...base, electric: 5.2, efficiency: 11.9 },
+  ];
+  const grouped = vehicleGroups(trims, 0);
+  assert.equal(grouped.length, trims.length - 2);
+  assert.deepEqual(grouped.filter(g => g.members.length > 1).map(g => g.members),
+    [trims.slice(0, 2), trims.slice(10, 12)]);
+});
+
+test('필터 적용 후 묶음을 골라도 대표 사양이나 인증번호를 저장하지 않고 개별 선택도 보존한다', () => {
+  const all = specsFor(catalog.filter(v => v.make === '기아' && v.family === '쏘렌토'), 2025);
+  const group = vehicleGroups(all, 2025).find(g => g.members.length >= 3);
+  const [first, second] = group.members;
+  const [filtered] = vehicleGroups([second, first], 2025);
+  assert.deepEqual(filtered.members, [second, first]);
+  const value = vehicleValue(filtered, 2025);
+  assert.equal(value, vehicleValue(group, 2025));
+  assert.ok(!value.includes(first.id) && !value.includes(second.id));
+  const { spec, year } = resolveVehicle(value);
+  assert.equal(year, 2025);
+  assert.equal('id' in spec, false);
+  assert.equal('name' in spec, false);
+  assert.equal(vehicleLabel(spec, year), vehicleLabel(group, 2025));
+  assert.equal(resolveVehicle(vehicleValue(second, year)).spec.id, second.id);
+  assert.equal(resolveVehicle(value.replace('km/L', 'km/kg')), undefined);
+  assert.equal(resolveVehicle(value.replace('2025년식', '1950년식')), undefined);
+});
+
+test('모든 묶음이 프로필과 정산에 호환되며 자차 선택 시 전기·휘발유 효율을 각각 복원한다', () => {
+  const grouped = vehicleGroups(catalog, 0).filter(g => g.members.length > 1);
+  assert.ok(grouped.some(g => g.electric));
+  assert.ok(grouped.some(g => g.fuel === '전기'));
+  for (const group of grouped) {
+    const model = profile.shape.vehicle.parse(vehicleValue(group, group.year));
+    const { spec, year } = resolveVehicle(model);
+    assert.equal(vehicleValue(spec, year), model);
+    const next = transportChange(rider('a'), '자차', model, () => ({ rate: 1000, source: '테스트' }));
+    const row = tripSchema.shape.riders.element.parse({ ...rider('a'), ...next });
+    assert.equal(row.fuel, group.fuel);
+    assert.equal(row.efficiency, group.efficiency);
+    if (group.electric) assert.deepEqual(vehiclePreset(model, '전기'), [model, '전기', group.electric, keaUrl]);
+  }
 });
 
 test('명시된 모델 연식과 출시연도를 구별하고, 연식 미기재 차량만 출시 이후 연식을 선택할 수 있다', () => {

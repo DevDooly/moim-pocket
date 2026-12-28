@@ -21,6 +21,7 @@ const fields = profile.omit({ memberId: true, version: true }).extend({
 });
 const command = z.discriminatedUnion('action', [
   fields.extend({ action: z.literal('register'), pin }).strict(),
+  fields.extend({ action: z.literal('register_treasurer'), pin }).strict(),
   fields.extend({
     action: z.literal('update'), expectedMemberId: memberId, version: z.number().int().nonnegative(),
   }).strict(),
@@ -51,10 +52,19 @@ export async function GET(req: NextRequest) {
 async function login(req: NextRequest, id: string, submitted: string, newPin?: string) {
   const member = await prisma.member.findFirst({
     where: { id, isActive: true },
-    select: { id: true, role: true, credential: true },
+    select: {
+      id: true, role: true, credential: true,
+      treasurerFor: { select: { member: { select: { id: true, role: true, isActive: true } } } },
+    },
   });
   if (!member) return wrongPin();
-  if (member.role === 'ADMIN') return checkAdminCode(submitted) ?? newSession(req, member, true);
+  if (member.role === 'ADMIN') {
+    const denied = checkAdminCode(submitted);
+    if (denied) return denied;
+    const target = member.treasurerFor?.member;
+    if (target && (!target.isActive || target.role !== 'MEMBER')) return wrongPin();
+    return newSession(req, target ? { ...target, adminId: id } : member, true);
+  }
 
   const key = 'member:' + id;
   if (!allowAttempt(key)) return tooMany();
@@ -71,16 +81,16 @@ async function login(req: NextRequest, id: string, submitted: string, newPin?: s
     });
     if (!changed.count) return wrongPin();
     revokeMember(id);
-  } else {
-    // A reset or deactivation may have happened during password verification.
-    const current = await prisma.memberCredential.findFirst({
-      where: { memberId: id, pinHash: credential.pinHash, member: { isActive: true, role: 'MEMBER' } },
-      select: { memberId: true },
-    });
-    if (!current) return wrongPin();
+    credential.pinHash = replacement;
   }
+  // Re-read the link after verifying the PIN. A personal login starts in member mode.
+  const current = await prisma.member.findFirst({
+    where: { id, isActive: true, role: 'MEMBER', credential: { pinHash: credential.pinHash, temporaryUntil: null } },
+    select: { treasurerOf: { select: { adminId: true } } },
+  });
+  if (!current) return wrongPin();
   clearAttempts(key);
-  return newSession(req, member);
+  return newSession(req, { id, role: 'MEMBER', adminId: current.treasurerOf?.adminId });
 }
 
 export async function POST(req: NextRequest) {
@@ -92,20 +102,31 @@ export async function POST(req: NextRequest) {
   const cmd = parsed.data;
   const me = identity(req);
   try {
-    if (cmd.action === 'login' || cmd.action === 'register') {
-      if (me) return fail('먼저 현재 프로필에서 로그아웃해주세요.', 409);
+    if (cmd.action === 'login' || cmd.action === 'register' || cmd.action === 'register_treasurer') {
+      const adminId = cmd.action === 'register_treasurer' ? me?.adminId : undefined;
+      if (cmd.action === 'register_treasurer' && (!adminId || me?.id !== adminId || !isAdmin(req))) return forbidden();
+      if (me && !adminId) return fail('먼저 현재 프로필에서 로그아웃해주세요.', 409);
       if (cmd.action === 'login') return await login(req, cmd.memberId, cmd.pin, cmd.newPin);
       if (!allowAttempt('registration', 30, 60_000)) return tooMany();
       const { action, pin, nickname: name, ...contact } = cmd;
       const pinHash = await hashPin(pin);
       const member = await prisma.$transaction(async tx => {
         if (await nicknameTaken(tx, name)) return null;
-        return tx.member.create({
+        if (adminId && (!isAdmin(req) || identity(req) !== me)) return 'conflict';
+        const created = await tx.member.create({
           data: { name, role: 'MEMBER', contact: { create: contact }, credential: { create: { pinHash } } },
           select: { id: true, role: true },
         });
+        if (adminId) await tx.treasurerLink.create({ data: { adminId, memberId: created.id } });
+        return created;
       });
-      return member ? newSession(req, member) : duplicate();
+      if (member === 'conflict') return retry();
+      if (!member) return duplicate();
+      if (adminId) {
+        revokeMember(adminId, req);
+        if (!isAdmin(req)) return forbidden();
+      }
+      return newSession(req, { ...member, adminId }, !!adminId);
     }
 
     if (!me) return memberRequired();
