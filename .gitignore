@@ -24,5 +24,6 @@ yarn-debug.log*
 yarn-error.log*
 .env*.local
 .vercel
+.wrangler/
 *.tsbuildinfo
 next-env.d.ts

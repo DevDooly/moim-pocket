@@ -1,10 +1,11 @@
-import { forbidden, isAdmin } from '@/lib/admin';
+import { forbidden, groupRequired, isAdmin, isGroupVerified } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, ensureGroupSetting, publicSetting } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
+  if (!isGroupVerified(req)) return groupRequired();
   try {
     const { searchParams } = new URL(req.url);
     const year = Number(searchParams.get('year') || new Date().getFullYear());

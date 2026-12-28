@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -48,6 +48,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [adminPinInput, setAdminPinInput] = useState('');
   const [adminPinError, setAdminPinError] = useState('');
 
+  useEffect(() => {
+    if (!currentMember) setShowAdminModal(false);
+    if (!currentMember || !showAdminModal) {
+      setAdminPinInput('');
+      setAdminPinError('');
+    }
+  }, [currentMember, showAdminModal]);
+
   if (!isHydrated) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-100">
@@ -94,15 +102,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <form onSubmit={handleGateSubmit} className="p-6 space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                모임 입장 코드 (GROUP_PIN)
+              <label htmlFor="group-pin" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                모임 입장 코드
               </label>
               <input
+                id="group-pin"
                 type="password"
                 inputMode="numeric"
                 value={pinInput}
                 onChange={(e) => setPinInput(e.target.value)}
-                placeholder="입장 코드 4자리 입력 (기본: 1234)"
+                placeholder="입장 코드 입력"
                 className="w-full px-4 py-3.5 text-center text-lg font-bold tracking-widest rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900 transition"
                 autoFocus
                 required
@@ -186,12 +195,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const handleAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAdminPinError('');
+    setIsSubmitting(true);
     const res = await verifyAdminPin(adminPinInput);
+    setIsSubmitting(false);
     if (!res.ok) {
       setAdminPinError(res.message || '총무 코드가 올바르지 않습니다.');
     } else {
-      setAdminPinInput('');
-      setAdminPinInput('');
       setShowAdminModal(false);
     }
   };
@@ -441,7 +450,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 onClick={() => setShowAdminModal(true)}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
-                title="총무 코드(ADMIN_PIN) 입력"
+                title="총무 코드 입력"
               >
                 <ShieldAlert className="w-3.5 h-3.5 text-slate-500" />
                 <span>총무전환</span>
@@ -535,10 +544,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
               </div>
               <button
-                onClick={() => {
-                  setShowAdminModal(false);
-                  setAdminPinError('');
-                }}
+                onClick={() => setShowAdminModal(false)}
+                disabled={isSubmitting}
                 className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400"
               >
                 <X className="w-5 h-5" />
@@ -563,15 +570,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={() => setShowAdminModal(false)}
+                  disabled={isSubmitting}
                   className="flex-1 py-3 rounded-2xl bg-slate-100 text-slate-600 font-semibold text-sm"
                 >
                   취소
                 </button>
                 <button
                   type="submit"
+                  disabled={isSubmitting}
                   className="flex-1 py-3 rounded-2xl bg-slate-900 text-[#FEE500] font-bold text-sm"
                 >
-                  총무 권한 활성화
+                  {isSubmitting ? '확인 중...' : '총무 권한 활성화'}
                 </button>
               </div>
             </form>

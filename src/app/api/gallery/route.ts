@@ -1,3 +1,4 @@
+import { groupRequired, isGroupVerified } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
@@ -159,7 +160,8 @@ async function syncLocalGalleryFolder() {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!isGroupVerified(req)) return groupRequired();
   try {
     await syncLocalGalleryFolder();
 
@@ -195,6 +197,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (!isGroupVerified(req)) return groupRequired();
   try {
     const body = await req.json();
     const { action } = body;
@@ -245,6 +248,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  if (!isGroupVerified(req)) return groupRequired();
   try {
     const { searchParams } = new URL(req.url);
     const photoId = searchParams.get('photoId');

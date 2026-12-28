@@ -31,14 +31,14 @@
 
 ## 🚀 빠른 실행 방법 (Docker Compose 권장)
 
-먼저 `.env.local`에 `ADMIN_PIN`을 설정하세요. 로컬에서 `npm run db:push`를 실행하면 미설정 시 임의의 총무 코드를 생성합니다.
+먼저 `.env.local`에 `GROUP_PIN`과 `ADMIN_PIN`을 설정하세요. 로컬에서 `npm run db:push`를 실행하면 설정되지 않은 코드를 자동으로 생성합니다.
 
 ```bash
 # 1. 기본 갤러리 저장 경로(/media/rudy/moim-gallery)로 컨테이너 빌드 및 실행
 docker compose --env-file .env.local up -d --build
 
 # 2. (선택) 원하는 호스트 갤러리 폴더 경로를 직접 지정하여 실행할 때
-GALLERY_HOST_PATH=/media/rudy/my-custom-gallery docker compose up -d
+GALLERY_HOST_PATH=/media/rudy/my-custom-gallery docker compose --env-file .env.local up -d
 
 # 3. 실행 로그 확인 (DB 스키마 자동 push 및 초기 시드 데이터 생성 확인)
 docker logs -f gyemoim-dashboard
@@ -51,8 +51,17 @@ docker logs -f gyemoim-dashboard
 
 브라우저에서 **`http://localhost:3000`** 으로 접속합니다.
 
-- **기본 일반 멤버 입장 코드 (`GROUP_PIN`):** `1234`
+- **모임 입장 코드 (`GROUP_PIN`)** 는 `.env.local`에서 확인합니다.
 - **총무(관리자) 전환 코드 (`ADMIN_PIN`):** `.env.local` 참조
+
+### Cloudflare 운영 주소
+
+`cloudflare/wrangler.jsonc`는 운영 Worker `moim-pocket-live`만 배포합니다. 모의 페이지 `moim-pocket`과 설정을 공유하지 않습니다. 데이터는 미니PC의 기존 앱과 SQLite에 보관합니다.
+
+1. 미니PC의 `.env.local`에 운영 주소용 `LIVE_GROUP_PIN`을 설정하고 위의 Compose 명령으로 앱을 실행합니다. 직접 접속에는 `GROUP_PIN`이 적용됩니다. 두 주소의 세션은 서로 호환되지 않으며 재시작 시 로그아웃됩니다.
+2. 미니PC에서 HTTPS 인증서가 있는 전용 호스트를 앱 포트로 연결합니다. 프록시에서 사용자 `moim-worker`의 Basic 인증을 요구하고, 앱에 전달하기 전 Authorization 헤더를 제거합니다. 직접 접속 포트도 별도로 관리하세요.
+3. Worker 비밀 설정 `ORIGIN_HOST`에는 호스트 이름만, `ORIGIN_PASSWORD`에는 위 프록시 전용 암호를 등록합니다. 첫 배포에는 이 두 값이 담긴 로컬 JSON을 `--secrets-file`로 지정합니다. 파일은 Git과 Docker 빌드에서 제외하세요.
+4. 이후 `npx wrangler deploy --config cloudflare/wrangler.jsonc`로 재배포합니다. 새 주소에서 입장 전 `/api/bootstrap`이 403을 반환하고 입장 후에만 열리는지 확인합니다.
 
 ---
 

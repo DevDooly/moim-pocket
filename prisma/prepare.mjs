@@ -17,3 +17,7 @@ if (!process.env.ADMIN_PIN) {
   appendFileSync('.env.local', '\nADMIN_PIN=' + randomInt(10000000, 100000000) + '\n', { mode: 0o600 });
   console.log('새 총무 코드를 .env.local에 저장했습니다.');
 }
+if (!process.env.GROUP_PIN) {
+  appendFileSync('.env.local', '\nGROUP_PIN=' + randomInt(10000000, 100000000) + '\n', { mode: 0o600 });
+  console.log('새 모임 입장 코드를 .env.local에 저장했습니다.');
+}

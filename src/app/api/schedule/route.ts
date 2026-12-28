@@ -1,10 +1,11 @@
-import { forbidden, isAdmin } from '@/lib/admin';
+import { forbidden, groupRequired, isAdmin, isGroupVerified } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!isGroupVerified(req)) return groupRequired();
   try {
     const events = await prisma.event.findMany({
       include: {
@@ -33,6 +34,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (!isGroupVerified(req)) return groupRequired();
   try {
     const body = await req.json();
     const { action } = body;

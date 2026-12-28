@@ -1,3 +1,4 @@
+import { groupRequired, isGroupVerified } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'path';
 import fs from 'fs';
@@ -14,9 +15,10 @@ const MIME_MAP: Record<string, string> = {
 };
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {
+  if (!isGroupVerified(req)) return groupRequired();
   try {
     const { path: segments } = await context.params;
     const safeSegments = segments
@@ -53,7 +55,7 @@ export async function GET(
       status: 200,
       headers: {
         'Content-Type': contentType,
-        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Cache-Control': 'private, no-store',
       },
     });
   } catch (error) {

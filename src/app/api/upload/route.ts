@@ -1,9 +1,11 @@
+import { groupRequired, isGroupVerified } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'path';
 import fs from 'fs/promises';
 import { getUploadDir, getAlbumDir } from '@/lib/storage';
 
 export async function POST(req: NextRequest) {
+  if (!isGroupVerified(req)) return groupRequired();
   try {
     const formData = await req.formData();
     const files = formData.getAll('files') as File[];

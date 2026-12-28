@@ -1,10 +1,11 @@
-import { forbidden, isAdmin } from '@/lib/admin';
+import { forbidden, groupRequired, isAdmin, isGroupVerified } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, ensureGroupSetting, publicSetting } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!isGroupVerified(req)) return groupRequired();
   try {
     const setting = await ensureGroupSetting();
     const posts = await prisma.post.findMany({
@@ -26,6 +27,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (!isGroupVerified(req)) return groupRequired();
   try {
     const body = await req.json();
     const { action } = body;
@@ -105,6 +107,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  if (!isGroupVerified(req)) return groupRequired();
   try {
     const { searchParams } = new URL(req.url);
     const postId = searchParams.get('postId');
