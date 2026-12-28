@@ -1,3 +1,5 @@
+import { normalizeTourRegion } from './tour-region.mjs';
+
 export type Destination = {
   city: string;
   spot: string;
@@ -92,7 +94,7 @@ export async function lookupPlaces(query: string, signal: AbortSignal, attractio
 // Match both the name and the road or lot. A city can have several equally
 // named attractions, and Kakao often abbreviates the province in addresses.
 function normalizedAddress(address: string) {
-  return address.trim().split(/[,（(]/, 1)[0].trim().replace(/\s+/g, ' ')
+  return normalizeTourRegion(address).split(/[,（(]/, 1)[0].trim().replace(/\s+/g, ' ')
     .replace(/^(충청|전라|경상)(남|북)도 /, (_, province, direction) => province[0] + direction + ' ')
     .replace(/^([가-힣]{2})(?:특별자치[도시]|특별시|광역시|도|시) /, '$1 ');
 }
@@ -135,6 +137,7 @@ export async function searchDestination(choice: Destination, signal: AbortSignal
 // Poll options retain only their public labels. Restore an exact nationwide
 // catalog entry before treating a winner as a user-supplied place name.
 export async function lookupTour(query: string, signal: AbortSignal): Promise<Destination | undefined> {
+  query = normalizeTourRegion(query);
   if (!/^(서울|경기|인천|부산|대구|대전|광주|울산|세종|제주|강원|충북|충남|전북|전남|경북|경남) ./.test(query))
     return;
   try {

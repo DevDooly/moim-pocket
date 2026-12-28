@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { suggestTour, randomTour, nationalTour } from '../src/lib/places.ts';
+import { suggestTour, randomTour, nationalTour, region } from '../src/lib/places.ts';
 
 const place = (id, lat, lng, city = '강원 춘천시', spot = '명소 ' + id) => ({
   id: String(id), city, spot, lat, lng, address: city + ' 테스트로 ' + id,
@@ -41,6 +41,39 @@ test('출발 지역, 도로명 주소 및 직접 지정한 좌표를 반영하�
   assert.ok(ids(spread).includes('29'));
   assert.ok(spread.every(p => !('average' in p || 'max' in p)));
   assert.deepEqual(nationalTour(places, []), places);
+});
+
+test('전남광주 통합 주소는 광주 5개 구와 전남 시군을 구분하고 경기 광주시와 섞이지 않는다', () => {
+  for (const prefix of ['전남광주통합특별시', '전남광주', '전남']) {
+    for (const district of ['광산구', '동구', '북구', '남구', '서구']) {
+      assert.equal(region('(12345) ' + prefix + ' ' + district + ' 테스트로 1'), '광주');
+    }
+    assert.equal(region(prefix + ' 여수시 테스트로 2'), '여수');
+    assert.equal(region(prefix + ' 담양군 테스트로 3'), '담양');
+  }
+  assert.equal(region('경기도 광주시 테스트로 4'), '경기 광주');
+  assert.equal(region('광주광역시 서구 테스트로 1'), '광주');
+});
+
+test('광주·전남의 기존 명소와 통합 주소가 같은 방문지로 처리된다', () => {
+  const gwangju = {
+    ...place(1, 35.16, 126.85, '광주 서구', '테스트 공원'),
+    address: '전남광주통합특별시 서구 테스트로 1',
+  };
+  const gyeonggi = place(2, 37.43, 127.26, '경기 광주시', '테스트 공원');
+  const yeosu = {
+    ...place(3, 34.76, 127.66, '전남 여수시', '테스트 공원'),
+    address: '전남광주 여수시 테스트로 3',
+  };
+  for (const prefix of ['전남광주통합특별시', '전남광주', '광주', '광주광역시', '전남']) {
+    const history = [prefix + ' 서구 테스트 공원', '전남광주통합특별시 여수시 테스트 공원'];
+    assert.deepEqual(ids(randomTour([gwangju, gyeonggi, yeosu], history)), ['2']);
+    const addresses = [prefix + ' 서구 테스트로 1', '전라남도 여수시 테스트로 3'];
+    assert.deepEqual(ids(nationalTour([gwangju, gyeonggi, yeosu], addresses)), ['2']);
+  }
+  assert.deepEqual(ids(randomTour([{ ...gwangju, city: '전남 서구' }, gyeonggi], ['광주 서구 테스트 공원'])), ['2']);
+  assert.deepEqual(ids(randomTour([gwangju, gyeonggi], ['광주 테스트 공원'])), ['2']);
+  assert.deepEqual(ids(randomTour([gwangju, gyeonggi], ['경기 광주 테스트 공원'])), ['1']);
 });
 
 test('이전 명소와 주소는 세 추천 방식 모두에서 제외하되 같은 도시의 다른 명소를 유지한다', () => {

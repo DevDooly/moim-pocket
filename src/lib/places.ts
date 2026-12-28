@@ -1,3 +1,5 @@
+import { normalizeTourRegion } from './tour-region.mjs';
+
 // Approximate city centres for local-only matching. Never use these for reimbursement.
 const centres: Record<string, [number, number]> = {
   서울: [37.57, 126.98],
@@ -142,8 +144,9 @@ const recommendedPlaces = new Map(Object.entries(spots).map(([city, spot]) => [c
 export function recommendedPlace(text: string) {
   return recommendedPlaces.get(text.trim().replace(/\s+/g, ' '));
 }
+
 export function region(address: string) {
-  const text = address.trim().replace(/^\(\d{5}\)\s*/, '');
+  const text = normalizeTourRegion(address.trim().replace(/^\(\d{5}\)\s*/, ''));
   if (/^경기(?:도)?\s*광주/.test(text)) return '경기 광주';
   if (/^제주.*서귀포/.test(text)) return '서귀포';
   const first = regions.find((r) => text.startsWith(r));
@@ -235,9 +238,9 @@ const shortProvince: Record<string, string> = {
 };
 
 function historyKey(text: string) {
-  return text.trim().replace(/^\(\d{5}\)\s*/, '')
-    .replace(/^[가-힣]+(?=\s|$)/, word => shortProvince[word] ?? word.replace(/광역시$/, ''))
-    .replace(/[\s·]/g, '').toLowerCase();
+  const shortened = text.trim().replace(/^\(\d{5}\)\s*/, '')
+    .replace(/^[가-힣]+(?=\s|$)/, word => shortProvince[word] ?? word.replace(/광역시$/, ''));
+  return normalizeTourRegion(shortened).replace(/[\s·]/g, '').toLowerCase();
 }
 
 function tourCandidates(places: TourPlace[], history: string[]) {
@@ -253,17 +256,19 @@ function tourCandidates(places: TourPlace[], history: string[]) {
     if (!visited.size) return true;
 
     // Match whole labels and addresses. A visit to one spot shouldn't hide its entire city.
-    const [province, district] = place.city.split(/\s+/);
+    const area = normalizeTourRegion(place.city);
+    const [province, district] = area.split(/\s+/);
     // TourAPI city names are already abbreviated by the provider. Keep the
     // title itself intact, including any province name that is part of it.
-    const location = place.city.replace(/\s+/g, '');
+    const location = area.replace(/\s+/g, '');
     const spot = place.spot.replace(/[\s·]/g, '').toLowerCase();
     if (visited.has(spot) || visited.has(historyKey(place.address)) || visited.has(location) ||
         visited.has(location + spot) || visited.has(province + spot)) return false;
     // Older schedules used names such as '춘천 의암호' without a province or city suffix.
     if (district) {
       const city = district.replace(/[시군]$/, '');
-      if (visited.has(district + spot) || visited.has(city + spot) || visited.has(province + city + spot)) return false;
+      if (visited.has(district + spot) || (city !== '광주' && visited.has(city + spot)) ||
+          visited.has(province + city + spot)) return false;
       if (/[시군]$/.test(district) && (visited.has(district) || (city !== '광주' && visited.has(city)))) return false;
     }
     return true;

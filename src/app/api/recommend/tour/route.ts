@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { identity, memberRequired, privateJson } from '@/lib/admin';
+import { normalizeTourRegion } from '@/lib/tour-region.mjs';
 import { tourCatalog } from '@/lib/tour-catalog';
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +21,7 @@ export async function POST(req: NextRequest) {
   if (typeof body?.place !== 'string' || !body.place.trim() || body.place.length > 250)
     return privateJson({ error: '여행지 이름을 확인해 주세요.' }, 400);
 
-  const name = body.place.trim().replace(/\s+/g, ' ');
+  const name = normalizeTourRegion(body.place.trim().replace(/\s+/g, ' '));
   const { places } = await tourCatalog();
   if (identity(req) !== me) return memberRequired();
   const matches = places.filter(p => p.city + ' ' + p.spot === name);

@@ -67,3 +67,19 @@ test('임의 투표 항목은 관광지 조회를 건너뛰고 다른 지역 결
   assert.equal(await lookupTour('경기 가평군 가상 공원', signal), undefined);
   assert.equal(mock.mock.callCount(), 1);
 });
+
+test('기존 전남 서구 투표와 광주 서구 카카오맵 주소를 같은 관광지로 연결한다', async t => {
+  const signal = new AbortController().signal;
+  const entry = { ...choice, city: '광주 서구', address: '전남광주통합특별시 서구 가상로 7' };
+  const address = '광주 서구 가상로 7';
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url === '/api/recommend/tour') {
+      assert.equal(JSON.parse(init.body).place, '광주 서구 가상 공원');
+      return Response.json({ place: entry });
+    }
+    return Response.json({ results: [{ ...candidate, address }] });
+  });
+  const winner = await lookupTour('전남 서구 가상 공원', signal);
+  assert.deepEqual(winner, entry);
+  assert.equal((await searchDestination(winner, signal)).address, address);
+});

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { normalizeTourRegion } from './tour-region.mjs';
 import type { TourPlace } from './places';
 
 // Server only. The catalogue is public and identical for all members. Never send
@@ -39,7 +40,7 @@ function clean(value: unknown) {
 }
 
 function cityOf(address: string) {
-  const [province, district] = address.split(' ');
+  const [province, district] = normalizeTourRegion(address).split(' ');
   const short = province.replace(/^(충청|전라|경상)(남|북)도$/, (_, name, part) => name[0] + part).slice(0, 2);
   return /^[가-힣]+[시군구]$/.test(district) ? short + ' ' + district : short;
 }
@@ -118,6 +119,8 @@ async function openCache(file: string): Promise<State> {
   let current: TourCatalog = { status: 'loading', ...empty };
   try {
     const data = snapshot.parse(JSON.parse(await readFile(file, 'utf8')));
+    // Upgrade labels in pre-existing snapshots without a full network refresh.
+    for (const item of data.places) item.city = normalizeTourRegion(item.city);
     current = { ...data, status: 'ready', loaded: data.places.length, total: data.places.length };
   } catch {
     // A missing or corrupt cache is rebuilt from the first page.

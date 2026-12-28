@@ -161,3 +161,23 @@ test('총무가 등록하는 키는 한 건으로 검증하며 실패 응답을 
   assert.equal(await checkTourKey('invalid'), 'auth');
   assert.equal(calls.length, 2);
 });
+
+test('통합 시도 주소의 광주 자치구와 전남 시군을 구별하며 원문을 보존한다', async t => {
+  const list = ['서구', '광산구', '북구', '동구', '남구', '여수시', '신안군'];
+  const rows = list.map((district, i) => ({
+    ...raw, contentid: i + 1, addr1: '전남광주통합특별시 ' + district + ' 가상로 1',
+  }));
+  const { until } = await setup(t, () => page(1, rows.length, rows, 500));
+  const catalog = await until(r => r.status === 'ready');
+  assert.deepEqual(catalog.places.map(p => p.city),
+    ['광주 서구', '광주 광산구', '광주 북구', '광주 동구', '광주 남구', '전남 여수시', '전남 신안군']);
+  assert.deepEqual(catalog.places.map(p => p.address), rows.map(r => r.addr1));
+});
+
+test('이미 내려받은 광주 명소는 재수집 없이 표시 지역을 고친다', async t => {
+  const { file, read, calls } = await setup(t);
+  const cached = { ...place, city: '전남 서구', address: '전남광주통합특별시 서구 가상로 1' };
+  await writeFile(file, JSON.stringify({ updatedAt: Date.now(), places: [cached] }));
+  assert.deepEqual((await read()).places, [{ ...cached, city: '광주 서구' }]);
+  assert.equal(calls.length, 0);
+});
