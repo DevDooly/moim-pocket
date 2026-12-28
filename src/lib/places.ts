@@ -134,6 +134,7 @@ const spots: Record<string, string> = {
   제주: '용두암',
   서귀포: '정방폭포',
 };
+export const defaultPlaceCount = Object.keys(spots).length;
 export const regions = Object.keys(centres).sort((a, b) => a.localeCompare(b, 'ko'));
 
 // Recommendation polls used the full label before a poll type was stored.
@@ -174,28 +175,36 @@ export function nationalSuggestions(history: string[]) {
   });
 }
 
-// Use the whole domestic catalogue, independent of distance or departure data.
-export function randomSuggestions(history: string[], previousCities: string[] = []) {
-  const available = unvisited(history);
-  const fresh = available.filter(([city]) => !previousCities.includes(city));
-  const repeat = available.filter(([city]) => previousCities.includes(city));
+// Draw without replacement, reusing a previous pick only when fresh options run out.
+function drawSix<T>(available: T[], seen: (item: T) => boolean) {
+  const fresh: T[] = [], repeat: T[] = [];
+  for (const item of available) (seen(item) ? repeat : fresh).push(item);
   return Array.from({ length: Math.min(6, available.length) }, () => {
-    // Draw without replacement. Only repeat a city when fewer than six new ones remain.
     const pool = fresh.length ? fresh : repeat;
-    const [[city, spot]] = pool.splice(Math.floor(Math.random() * pool.length), 1);
-    return { city, spot };
+    return pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
   });
 }
 
-export function suggest(origins: (string | OriginPoint)[], history: string[]) {
+export function randomSuggestions(history: string[], previousCities: string[] = []) {
+  return drawSix(unvisited(history), ([city]) => previousCities.includes(city))
+    .map(([city, spot]) => ({ city, spot }));
+}
+
+function originPoints(origins: (string | OriginPoint)[]) {
   const points: [number, number][] = [];
   for (const origin of origins) {
     if (typeof origin === 'string') {
-      if (Array.isArray(centres[origin])) points.push(centres[origin]);
-    } else if (Number.isFinite(origin.lat) && Number.isFinite(origin.lng)) {
+      const city = Array.isArray(centres[origin]) ? origin : region(origin);
+      if (city) points.push(centres[city]);
+    } else if (validCoordinates(origin)) {
       points.push([origin.lat, origin.lng]);
     }
   }
+  return points;
+}
+
+export function suggest(origins: (string | OriginPoint)[], history: string[]) {
+  const points = originPoints(origins);
   if (!points.length) return [];
   return unvisited(history)
     .map(([city, spot]) => {
@@ -210,4 +219,103 @@ export function suggest(origins: (string | OriginPoint)[], history: string[]) {
     .filter((p) => p.max > 10)
     .sort((a, b) => a.score - b.score)
     .slice(0, 6);
+}
+
+export type TourPlace = { id: string; city: string; spot: string; address: string; lat: number; lng: number };
+
+function validCoordinates({ lat, lng }: { lat: number; lng: number }) {
+  return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+}
+
+const shortProvince: Record<string, string> = {
+  서울특별시: '서울', 세종특별자치시: '세종', 경기도: '경기',
+  강원도: '강원', 강원특별자치도: '강원', 제주도: '제주', 제주특별자치도: '제주',
+  충청북도: '충북', 충청남도: '충남', 경상북도: '경북', 경상남도: '경남',
+  전라북도: '전북', 전북특별자치도: '전북', 전라남도: '전남',
+};
+
+function historyKey(text: string) {
+  return text.trim().replace(/^\(\d{5}\)\s*/, '')
+    .replace(/^[가-힣]+(?=\s|$)/, word => shortProvince[word] ?? word.replace(/광역시$/, ''))
+    .replace(/[\s·]/g, '').toLowerCase();
+}
+
+function tourCandidates(places: TourPlace[], history: string[]) {
+  const visited = new Set(history.map(historyKey).filter(Boolean));
+  const ids = new Set<string>();
+  const labels = new Set<string>();
+  return places.filter(place => {
+    if (!place.id || !place.city || !place.spot || !validCoordinates(place) || ids.has(place.id)) return false;
+    const label = (place.city + ' ' + place.spot).replace(/\s+/g, ' ').trim();
+    if (labels.has(label)) return false;
+    ids.add(place.id);
+    labels.add(label);
+    if (!visited.size) return true;
+
+    // Match whole labels and addresses. A visit to one spot shouldn't hide its entire city.
+    const [province, district] = place.city.split(/\s+/);
+    // TourAPI city names are already abbreviated by the provider. Keep the
+    // title itself intact, including any province name that is part of it.
+    const location = place.city.replace(/\s+/g, '');
+    const spot = place.spot.replace(/[\s·]/g, '').toLowerCase();
+    if (visited.has(spot) || visited.has(historyKey(place.address)) || visited.has(location) ||
+        visited.has(location + spot) || visited.has(province + spot)) return false;
+    // Older schedules used names such as '춘천 의암호' without a province or city suffix.
+    if (district) {
+      const city = district.replace(/[시군]$/, '');
+      if (visited.has(district + spot) || visited.has(city + spot) || visited.has(province + city + spot)) return false;
+      if (/[시군]$/.test(district) && (visited.has(district) || (city !== '광주' && visited.has(city)))) return false;
+    }
+    return true;
+  });
+}
+
+const radians = Math.PI / 180;
+function distanceKm(place: TourPlace, lat: number, lng: number) {
+  const h = Math.sin((place.lat - lat) * radians / 2) ** 2 +
+    Math.cos(lat * radians) * Math.cos(place.lat * radians) * Math.sin((place.lng - lng) * radians / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+
+export function suggestTour(places: TourPlace[], origins: (string | OriginPoint)[], history: string[]) {
+  const points = originPoints(origins);
+  if (!points.length) return [];
+  return tourCandidates(places, history)
+    .map(place => {
+      let sum = 0, max = 0;
+      for (const [lat, lng] of points) {
+        const km = distanceKm(place, lat, lng);
+        sum += km;
+        max = Math.max(max, km);
+      }
+      return { place, average: sum / points.length, max };
+    })
+    .sort((a, b) => a.average - b.average || a.max - b.max)
+    .slice(0, 6)
+    .map(({ place, average, max }) => ({
+      ...place, average: Math.round(average * 10) / 10, max: Math.round(max * 10) / 10,
+    }));
+}
+
+// Without an origin, spread the examples geographically, independent of catalogue ordering by name.
+export function nationalTour(places: TourPlace[], history: string[]) {
+  const pool = tourCandidates(places, history);
+  const picks: TourPlace[] = [];
+  const nearest = pool.map(() => Infinity);
+  let next = 0;
+  while (picks.length < Math.min(6, pool.length)) {
+    const pick = pool[next];
+    picks.push(pick);
+    nearest[next] = -1;
+    for (let i = 0; i < pool.length; i++) {
+      nearest[i] = Math.min(nearest[i], distanceKm(pool[i], pick.lat, pick.lng));
+      if (nearest[i] > nearest[next]) next = i;
+    }
+  }
+  return picks;
+}
+
+export function randomTour(places: TourPlace[], history: string[], previousIds: string[] = []) {
+  const previous = new Set(previousIds);
+  return drawSix(tourCandidates(places, history), place => previous.has(place.id));
 }

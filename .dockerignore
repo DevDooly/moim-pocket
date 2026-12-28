@@ -2,6 +2,7 @@ node_modules
 .next
 .git
 data
+prisma/data/tour
 *.db
 *.db-journal
 npm-debug.log*

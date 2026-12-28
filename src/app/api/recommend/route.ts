@@ -1,7 +1,8 @@
 import type { NextRequest } from 'next/server';
 import { identity, memberRequired, privateJson } from '@/lib/admin';
 import { prisma } from '@/lib/prisma';
-import { region, regions, suggest } from '@/lib/places';
+import { region, regions, suggest, suggestTour } from '@/lib/places';
+import { tourCatalog } from '@/lib/tour-catalog';
 import { activeParticipant } from '@/lib/roster';
 
 export const dynamic = 'force-dynamic';
@@ -30,9 +31,16 @@ export async function GET(req: NextRequest) {
     }));
     const origins = cities.map(p => p.city).filter(Boolean);
     const visited = events.flatMap(e => [e.location || '', e.address || '']);
-    const ranked = origins.length >= 2
-      ? suggest(origins, visited).map(({ city, spot }) => ({ city, spot })) : undefined;
-    return privateJson({ events, ranked, myRegion: cities.find(p => p.id === me.id)?.city || '' });
+    const tour = await tourCatalog();
+    if (identity(req) !== me) return memberRequired();
+    const ranked = origins.length < 2 ? undefined : (tour.places.length
+      ? suggestTour(tour.places, origins, visited)
+      : suggest(origins, visited)
+    ).map(({ city, spot }) => ({ city, spot }));
+    return privateJson({
+      events, ranked, myRegion: cities.find(p => p.id === me.id)?.city || '',
+      ...(req.nextUrl.searchParams.get('tour') === '1' && { tour }),
+    });
   } catch {
     return privateJson({ error: '여행지 추천을 불러오지 못했어요.' }, 500);
   }

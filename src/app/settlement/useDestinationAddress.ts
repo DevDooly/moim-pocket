@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { arrivalSpot, searchDestination, type Destination } from '@/lib/destination-address';
+import { addressFilledMessage, arrivalSpot, searchDestination, type Destination } from '@/lib/destination-address';
 
 type Fields = {
   place: string;
@@ -45,7 +45,7 @@ export function useDestinationAddress() {
     try {
       const result = await searchDestination(choice, controller.signal);
       if (request.current !== controller) return;
-      const message = result.address ? `카카오맵에서 ${arrivalSpot(choice)} 주소를 채웠어요. 도착 지점을 확인해 주세요.`
+      const message = result.address ? addressFilledMessage(arrivalSpot(choice), result.source)
         : result.candidates.length ? '주소를 하나로 정하기 어려워요. 도착할 장소를 골라 주세요.'
         : '일치하는 주소가 없어요. 여행지 주소를 다시 검색하거나 직접 입력해 주세요.';
       setFields({ ...selected, ...result, message });

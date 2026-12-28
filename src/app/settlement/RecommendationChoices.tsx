@@ -1,12 +1,19 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { ListOrdered, Shuffle, Vote, X } from 'lucide-react';
 import type { Destination } from '@/lib/destination-address';
-import { nationalSuggestions, randomSuggestions, suggest, type OriginPoint } from '@/lib/places';
+import type { TourCatalog } from '@/lib/tour-catalog';
+import {
+  defaultPlaceCount, nationalSuggestions, nationalTour, randomSuggestions, randomTour,
+  suggest, suggestTour, type OriginPoint,
+} from '@/lib/places';
 
 type Props = {
+  tour?: TourCatalog;
+  failed: boolean;
+  retry: () => void;
   origins: (string | OriginPoint)[];
   visited: string[];
   loading: boolean;
@@ -19,24 +26,71 @@ type Props = {
 
 const placeName = (c: Destination) => c.city + ' ' + c.spot;
 
+function CatalogStatus({ tour, failed, retry }: Pick<Props, 'tour' | 'failed' | 'retry'>) {
+  const count = tour?.places.length ?? 0;
+  const reason = failed ? '목록을 불러오지 못했어요.'
+    : tour?.status === 'loading' ? '전국 관광지를 불러오고 있어요' +
+      (tour.total ? ' (' + tour.loaded.toLocaleString('ko-KR') + ' / ' + tour.total.toLocaleString('ko-KR') + ')' : '…')
+    : tour?.status === 'unconfigured' ? 'TourAPI 인증키 등록 대기 중'
+    : tour?.reason === 'auth' ? 'TourAPI 인증키와 활용 승인을 확인해 주세요.'
+    : tour?.reason === 'quota' ? 'TourAPI 일일 요청 한도에 도달했어요.'
+    : tour?.status === 'error' ? '관광공사에서 목록을 받지 못했어요.'
+    : tour?.status === 'stale' ? '마지막으로 저장한 목록을 사용하고 있어요.' : '';
+  if (!tour && !failed) return <p role="status">전국 관광지 목록 확인 중…</p>;
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2" role="status">
+      <div>
+        <div className="text-xs font-semibold text-slate-700">
+          {count ? <><a href="https://www.data.go.kr/data/15101578/openapi.do" target="_blank"
+            rel="noreferrer">한국관광공사 TourAPI</a> · 전국 관광지 {count.toLocaleString('ko-KR')}곳</>
+            : <>기본 명소 {defaultPlaceCount}곳</>}
+        </div>
+        {tour?.updatedAt && !!count && <p>{new Date(tour.updatedAt).toLocaleDateString('ko-KR')} 기준</p>}
+        {reason && <p>{reason}</p>}
+      </div>
+      {(failed || tour?.status === 'error' || tour?.status === 'stale') &&
+        <button type="button" className="shrink-0" onClick={retry}>다시 확인</button>}
+    </div>
+  );
+}
+
 export function RecommendationChoices({
-  origins, visited, loading, ranked, onSelect, selectedPlace, lookingUp, unsaved,
+  tour, failed, retry, origins, visited, loading, ranked, onSelect, selectedPlace, lookingUp, unsaved,
 }: Props) {
   const router = useRouter();
-  const [draw, setDraw] = useState<Destination[]>();
+  const [selection, setDraw] = useState<{ items: Destination[]; version: number | null }>();
+  const version = tour?.updatedAt ?? null;
+  const draw = selection?.version === version ? selection.items : undefined;
   const [options, setOptions] = useState<string[]>([]);
   const [title, setTitle] = useState('다음 여행지는 어디로 갈까요?');
   const [allowMultiple, setMultiple] = useState(false);
   const [allowAddOption, setAddOption] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const waiting = !draw && loading;
-  const choices: (Destination & { average?: number; max?: number })[] = draw ?? ranked ??
-    (origins.length ? suggest(origins, visited) : nationalSuggestions(visited));
+  const checking = !tour && !failed;
+  const waiting = checking || (!draw && loading);
+  const places = tour?.places;
+  const choices = useMemo<(Destination & { average?: number; max?: number })[]>(() => {
+    if (draw) return draw;
+    if (!places?.length) return ranked ?? (origins.length ? suggest(origins, visited) : nationalSuggestions(visited));
+    if (ranked) return ranked.map(c => places.find(p => placeName(p) === placeName(c)) ?? c);
+    return origins.length ? suggestTour(places, origins, visited) : nationalTour(places, visited);
+  }, [places, draw, ranked, origins, visited]);
   const remaining = choices.map(placeName).filter(name => !options.includes(name));
 
+  // The first sync can finish while someone is already choosing poll options.
+  // Keep the mode and checked names, and replace the provisional random list.
+  useEffect(() => {
+    if (selection && selection.version !== version && places?.length) {
+      setDraw({ version, items: randomTour(places, visited) });
+    }
+  }, [selection, version, places, visited]);
+
   function redraw() {
-    setDraw(randomSuggestions(visited, draw?.map(c => c.city)));
+    const items = places?.length
+      ? randomTour(places, visited, draw?.map(c => c.id || ''))
+      : randomSuggestions(visited, draw?.map(c => c.city));
+    setDraw({ items, version });
   }
 
   function remove(name: string) {
@@ -73,19 +127,22 @@ export function RecommendationChoices({
 
   return (
     <div className="space-y-3">
+      <CatalogStatus tour={tour} failed={failed} retry={retry} />
       <div role="group" aria-label="추천 방식" className="grid grid-cols-2 gap-2">
         <button type="button" aria-pressed={!draw} className={!draw ? 'dark' : ''} onClick={() => setDraw(undefined)}>
           <ListOrdered className="mr-1 inline" size={16} />거리순
         </button>
-        <button type="button" aria-pressed={!!draw} className={draw ? 'dark' : ''} onClick={() => !draw && redraw()}>
+        <button type="button" disabled={checking} aria-pressed={!!draw} className={draw ? 'dark' : ''} onClick={() => !draw && redraw()}>
           <Shuffle className="mr-1 inline" size={16} />국내 랜덤
         </button>
       </div>
       <div className="flex items-center justify-between gap-2">
         <p role="status">
-          {draw ? '이전 여행지를 제외하고 전국에서 무작위로 뽑았어요.'
+          {checking ? '' : draw ? '이전 여행지를 제외하고 전국에서 무작위로 뽑았어요.'
             : waiting ? '출발지를 확인하고 있어요…'
-            : ranked || origins.length > 1 ? '평균 거리와 가장 먼 사람의 거리를 함께 고려했어요.'
+            : ranked || origins.length > 1 ? places?.length
+              ? '평균 직선거리가 가까운 순서예요. 같으면 최장 거리가 짧은 곳이 먼저예요.'
+              : '평균 거리와 가장 먼 사람의 거리를 함께 고려했어요.'
             : origins.length ? '출발지에서 직선거리가 가까운 순서예요.'
             : '출발지가 없어 전국의 여행지를 골고루 보여드려요.'}
         </p>
@@ -110,10 +167,11 @@ export function RecommendationChoices({
               <label className="cursor-pointer py-1">
                 <input type="checkbox" aria-label={name + ' 투표 후보'} checked={chosen} disabled={busy}
                   onChange={() => chosen ? remove(name) : setOptions([...options, name])} />
-                <strong className="text-sm text-slate-900">{c.city} · {c.spot}</strong>
+                <strong className="break-words text-sm text-slate-900">{c.city} · {c.spot}</strong>
               </label>
+              {c.address && <p className="break-words">{c.address}</p>}
               {!ranked && c.average !== undefined && (
-                <p>편도 직선거리 약 {c.average} km{origins.length > 1 && ' · 최장 ' + c.max + ' km'}</p>
+                <p>{origins.length > 1 ? '평균 ' : ''}편도 직선거리 약 {c.average} km{origins.length > 1 && ' · 최장 ' + c.max + ' km'}</p>
               )}
               <a href={'https://map.naver.com/p/search/' + encodeURIComponent(name)}
                 target="_blank" rel="noreferrer">지도 보기 ↗</a>
@@ -135,7 +193,7 @@ export function RecommendationChoices({
         </div>
         {options.length < 2 && <p>여행지를 2곳 이상 담아 주세요. 다시 뽑아도 담아 둔 후보는 유지돼요.</p>}
         {!!options.length && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 [&>button]:max-w-full [&>button]:break-words">
             {options.map(name => (
               <button key={name} type="button" aria-label={name + ' 후보 제외'} disabled={busy}
                 onClick={() => remove(name)}>

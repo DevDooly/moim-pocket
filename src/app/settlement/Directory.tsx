@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { MapPin, ContactRound } from 'lucide-react';
 import { region, regions } from '@/lib/places';
+import { TourKeyForm } from './TourKeyForm';
+import { useRecommendations } from '../recommend/useRecommendations';
 import { RecommendationChoices } from './RecommendationChoices';
 import { useApp } from '@/components/AppContext';
 import { usePlannerOrigins } from './usePlannerOrigins';
@@ -128,6 +130,7 @@ export function Planner({
   const active = people.filter((p) => p.isActive);
   const [ids, setIds] = useState(initial.length ? initial : active.map((p) => p.id));
   const destination = useDestinationAddress();
+  const { data, failed, retry } = useRecommendations('planner');
   const registration = useRef<HTMLFormElement>(null);
   const { place, address } = destination;
   const { currentMember } = useApp();
@@ -200,7 +203,10 @@ export function Planner({
             {departures.message && <p role="alert">{departures.message}</p>}
           </div>
         )}
+        {(data?.tour.status === 'unconfigured' || data?.tour.reason === 'auth') &&
+          <TourKeyForm onSaved={retry} />}
         <RecommendationChoices
+          tour={data?.tour} failed={failed} retry={retry}
           origins={origins} visited={visited} loading={loading} unsaved={unsaved}
           selectedPlace={place} lookingUp={destination.loading}
           onSelect={choice => {

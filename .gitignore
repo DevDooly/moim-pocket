@@ -12,6 +12,7 @@
 
 # local data & sqlite
 /data/
+/prisma/data/tour/
 *.db
 *.db-journal
 카카오뱅크_거래내역*.xlsx

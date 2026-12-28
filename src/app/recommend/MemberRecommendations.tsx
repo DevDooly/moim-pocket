@@ -1,43 +1,20 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { MapPin } from 'lucide-react';
-import type { Destination } from '@/lib/destination-address';
 import { regions, type OriginPoint } from '@/lib/places';
-import type { TravelEvent } from '@/lib/trip';
+import { useRecommendations } from './useRecommendations';
 import { useApp } from '@/components/AppContext';
 import { RecommendationChoices } from '../settlement/RecommendationChoices';
 import '../settlement/trip.css';
 
-type Recommendations = {
-  events: Pick<TravelEvent, 'id' | 'title' | 'startAt' | 'location' | 'address'>[];
-  ranked?: Destination[];
-  myRegion: string;
-};
-
 export function MemberRecommendations() {
   const { isAdmin } = useApp();
-  const [data, setData] = useState<Recommendations>();
-  const [origin, setOrigin] = useState<string | OriginPoint>('');
+  const { data, failed, retry } = useRecommendations('member');
+  const [override, setOrigin] = useState<string | OriginPoint>();
   const [error, setError] = useState('');
   const [locating, setLocating] = useState(false);
-  const [attempt, retry] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setError('');
-    fetch('/api/recommend', { cache: 'no-store', signal: controller.signal })
-      .then(async res => {
-        if (!res.ok) throw new Error();
-        const result: Recommendations = await res.json();
-        if (controller.signal.aborted) return;
-        setData(result);
-        setOrigin(result.ranked ? 'group' : result.myRegion);
-      })
-      .catch(() => { if (!controller.signal.aborted) setError('여행지 추천을 불러오지 못했어요.'); });
-    return () => controller.abort();
-  }, [attempt]);
 
   function locate() {
     const failed = () => {
@@ -53,13 +30,14 @@ export function MemberRecommendations() {
     }, failed, { timeout: 8000, maximumAge: 300000 });
   }
 
-  if (!data) return error ? (
+  if (!data) return failed ? (
     <div className="trips"><section className="panel space-y-3">
-      <p role="alert">{error}</p>
-      <button onClick={() => retry(n => n + 1)}>다시 시도</button>
+      <p role="alert">여행지 추천을 불러오지 못했어요.</p>
+      <button onClick={retry}>다시 시도</button>
     </section></div>
   ) : <p role="status">여행지 추천을 불러오는 중…</p>;
 
+  const origin = override ?? (data.ranked ? 'group' : data.myRegion);
   const visited = data.events.flatMap(e => [e.location || '', e.address || '']);
   return (
     <div className="trips grid lg:grid-cols-[1.35fr_1fr] gap-4 items-start">
@@ -84,7 +62,8 @@ export function MemberRecommendations() {
             : '출발 지역을 바꿔도 내 정보는 그대로예요. 현재 위치는 이 화면에서만 사용해요.'}</p>
           {error && <p role="alert">{error}</p>}
         </div>
-        <RecommendationChoices visited={visited} loading={false} ranked={origin === 'group' ? data.ranked : undefined}
+        <RecommendationChoices tour={data.tour} failed={failed} retry={retry}
+          visited={visited} loading={false} ranked={origin === 'group' ? data.ranked : undefined}
           origins={origin && origin !== 'group' ? [origin] : []} />
         {isAdmin && <Link href="/settlement?tab=recommend">총무용 여행 일정 등록 →</Link>}
       </section>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import { HomeAddress } from '@/components/HomeAddress';
+import { addressFilledMessage } from '@/lib/destination-address';
 import { searchPollDestination } from '@/lib/poll-destination';
 import { eventDestination } from '@/lib/trip';
 
@@ -50,9 +51,9 @@ function useEventAddress(initial: string, pollPlace?: string) {
     setDetails({ address: '', loading: true, message: '카카오맵에서 여행지 주소를 찾고 있어요…' });
     const timer = window.setTimeout(() => controller.abort(), 12000);
     try {
-      const { address, candidates, label } = await searchPollDestination(pollPlace, controller.signal);
+      const { address, candidates, label, source } = await searchPollDestination(pollPlace, controller.signal);
       if (request.current !== controller) return;
-      const message = address ? `카카오맵에서 ${label || pollPlace} 주소를 채웠어요. 도착 지점을 확인해 주세요.`
+      const message = address ? addressFilledMessage(label || pollPlace, source)
         : candidates.length ? '도착할 장소를 골라 주세요.'
         : '일치하는 주소가 없어요. 다시 검색하거나 직접 입력해 주세요.';
       setDetails({ address, candidates: address ? [] : candidates, message });
