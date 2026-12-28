@@ -1,4 +1,4 @@
-import { groupRequired, isGroupVerified } from '@/lib/admin';
+import { memberRequired, identity } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'path';
 import fs from 'fs';
@@ -18,7 +18,7 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!identity(req)) return memberRequired();
   try {
     const { path: segments } = await context.params;
     const safeSegments = segments
@@ -56,6 +56,8 @@ export async function GET(
       headers: {
         'Content-Type': contentType,
         'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'",
       },
     });
   } catch (error) {

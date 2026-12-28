@@ -1,4 +1,5 @@
-import { groupRequired, isGroupVerified } from '@/lib/admin';
+import { groupRequired, identity, isAdmin, isGroupVerified, privateJson } from '@/lib/admin';
+import { transactionsForViewer } from '@/lib/public-ledger';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, ensureGroupSetting, publicSetting } from '@/lib/prisma';
 
@@ -8,6 +9,14 @@ export async function GET(req: NextRequest) {
   if (!isGroupVerified(req)) return groupRequired();
   try {
     const setting = await ensureGroupSetting();
+    if (!identity(req)) {
+      const members = await prisma.member.findMany({
+        where: { isActive: true },
+        select: { id: true, name: true, isActive: true, role: true },
+        orderBy: { joinedAt: 'asc' },
+      });
+      return privateJson({ setting: { groupName: setting.groupName }, members });
+    }
     const members = await prisma.member.findMany({
       orderBy: [{ isActive: 'desc' }, { joinedAt: 'asc' }],
     });
@@ -43,7 +52,7 @@ export async function GET(req: NextRequest) {
     }
 
     const totalBalance = totalIncome - totalExpense;
-    const recentTransactions = allTransactions.slice(0, 3);
+    const recentTransactions = transactionsForViewer(allTransactions.slice(0, 3), isAdmin(req));
 
     const currentMonthDues = await prisma.duesRecord.findMany({
       where: { year: currentYear, month: currentMonth },
@@ -76,7 +85,7 @@ export async function GET(req: NextRequest) {
       orderBy: { createdAt: 'desc' },
     });
 
-    return NextResponse.json({
+    return privateJson({
       setting: publicSetting(setting),
       members,
       summary: {

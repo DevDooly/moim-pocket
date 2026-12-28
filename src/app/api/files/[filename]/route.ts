@@ -1,4 +1,4 @@
-import { groupRequired, isGroupVerified } from '@/lib/admin';
+import { memberRequired, identity } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'path';
 import fs from 'fs';
@@ -18,7 +18,7 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ filename: string }> }
 ) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!identity(req)) return memberRequired();
   try {
     const { filename } = await context.params;
     const decoded = decodeURIComponent(filename);
@@ -53,6 +53,8 @@ export async function GET(
       headers: {
         'Content-Type': contentType,
         'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'",
       },
     });
   } catch (error) {

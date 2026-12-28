@@ -1,4 +1,4 @@
-import { groupRequired, isGroupVerified } from '@/lib/admin';
+import { memberRequired, identity, forbidden, isAdmin } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
@@ -161,7 +161,7 @@ async function syncLocalGalleryFolder() {
 }
 
 export async function GET(req: NextRequest) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!identity(req)) return memberRequired();
   try {
     await syncLocalGalleryFolder();
 
@@ -197,7 +197,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!identity(req)) return memberRequired();
   try {
     const body = await req.json();
     const { action } = body;
@@ -224,6 +224,7 @@ export async function POST(req: NextRequest) {
 
     if (action === 'add_photos') {
       const { albumId, uploaderId, urls, caption } = body;
+      if (uploaderId !== identity(req)?.id) return forbidden();
       if (!albumId || !uploaderId || !Array.isArray(urls) || urls.length === 0) {
         return NextResponse.json({ error: '앨범, 업로더 및 이미지 URL이 필요합니다.' }, { status: 400 });
       }
@@ -248,7 +249,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!identity(req)) return memberRequired();
   try {
     const { searchParams } = new URL(req.url);
     const photoId = searchParams.get('photoId');
@@ -256,6 +257,7 @@ export async function DELETE(req: NextRequest) {
 
     if (photoId) {
       const photo = await prisma.photo.findUnique({ where: { id: photoId } });
+      if (!isAdmin(req) && photo?.uploaderId !== identity(req)?.id) return forbidden();
       if (photo) {
         const diskPath = resolvePhotoDiskPath(photo.url);
         if (fs.existsSync(diskPath)) {
@@ -269,6 +271,7 @@ export async function DELETE(req: NextRequest) {
     }
 
     if (albumId) {
+      if (!isAdmin(req)) return forbidden();
       const album = await prisma.album.findUnique({
         where: { id: albumId },
         include: { photos: true },

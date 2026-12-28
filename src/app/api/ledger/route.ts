@@ -1,11 +1,12 @@
-import { forbidden, groupRequired, isAdmin, isGroupVerified } from '@/lib/admin';
+import { forbidden, memberRequired, isAdmin, identity } from '@/lib/admin';
+import { transactionsForViewer } from '@/lib/public-ledger';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, ensureGroupSetting, publicSetting } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!identity(req)) return memberRequired();
   try {
     const { searchParams } = new URL(req.url);
     const year = Number(searchParams.get('year') || new Date().getFullYear());
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
       setting: publicSetting(setting),
       members,
       duesRecords,
-      transactions,
+      transactions: transactionsForViewer(transactions, isAdmin(req)),
       events,
     });
   } catch (error) {

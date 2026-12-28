@@ -1,4 +1,4 @@
-import { groupRequired, isGroupVerified } from '@/lib/admin';
+import { memberRequired, identity } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import JSZip from 'jszip';
 import path from 'path';
@@ -7,7 +7,7 @@ import { prisma } from '@/lib/prisma';
 import { resolvePhotoDiskPath } from '@/lib/storage';
 
 export async function GET(req: NextRequest) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!identity(req)) return memberRequired();
   try {
     const { searchParams } = new URL(req.url);
     const albumId = searchParams.get('albumId');

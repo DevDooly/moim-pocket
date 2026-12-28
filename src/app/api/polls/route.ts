@@ -1,11 +1,11 @@
-import { groupRequired, isGroupVerified } from '@/lib/admin';
+import { memberRequired, identity, forbidden, isAdmin } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!identity(req)) return memberRequired();
   try {
     const now = new Date();
 
@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!identity(req)) return memberRequired();
   try {
     const body = await req.json();
     const { action } = body;
@@ -79,6 +79,7 @@ export async function POST(req: NextRequest) {
 
     if (action === 'vote') {
       const { pollId, memberId, optionIds } = body;
+      if (memberId !== identity(req)?.id) return forbidden();
       if (!pollId || !memberId || !Array.isArray(optionIds)) {
         return NextResponse.json({ error: '투표 파라미터가 올바르지 않습니다.' }, { status: 400 });
       }
@@ -137,6 +138,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'close_poll') {
+      if (!isAdmin(req)) return forbidden();
       const { pollId } = body;
       await prisma.poll.update({
         where: { id: pollId },
@@ -153,7 +155,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!isAdmin(req)) return forbidden();
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');

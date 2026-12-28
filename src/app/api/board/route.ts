@@ -1,11 +1,11 @@
-import { forbidden, groupRequired, isAdmin, isGroupVerified } from '@/lib/admin';
+import { forbidden, memberRequired, isAdmin, identity } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, ensureGroupSetting, publicSetting } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!identity(req)) return memberRequired();
   try {
     const setting = await ensureGroupSetting();
     const posts = await prisma.post.findMany({
@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!identity(req)) return memberRequired();
   try {
     const body = await req.json();
     const { action } = body;
@@ -45,6 +45,7 @@ export async function POST(req: NextRequest) {
 
     if (action === 'create_post') {
       const { title, content, isNotice, imageUrl, authorId } = body;
+      if (authorId !== identity(req)?.id || (isNotice && !isAdmin(req))) return forbidden();
       if (!title || !content || !authorId) {
         return NextResponse.json({ error: '제목, 내용, 작성자 정보가 필요합니다.' }, { status: 400 });
       }
@@ -65,6 +66,7 @@ export async function POST(req: NextRequest) {
 
     if (action === 'add_comment') {
       const { postId, content, authorId } = body;
+      if (authorId !== identity(req)?.id) return forbidden();
       if (!postId || !content || !authorId) {
         return NextResponse.json({ error: '댓글 내용을 입력해주세요.' }, { status: 400 });
       }
@@ -107,19 +109,21 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!identity(req)) return memberRequired();
   try {
     const { searchParams } = new URL(req.url);
     const postId = searchParams.get('postId');
     const commentId = searchParams.get('commentId');
 
     if (commentId) {
-      await prisma.comment.delete({ where: { id: commentId } });
+      const removed = await prisma.comment.deleteMany({ where: { id: commentId, authorId: isAdmin(req) ? undefined : identity(req)!.id } });
+      if (!removed.count) return forbidden();
       return NextResponse.json({ ok: true });
     }
 
     if (postId) {
-      await prisma.post.delete({ where: { id: postId } });
+      const removed = await prisma.post.deleteMany({ where: { id: postId, authorId: isAdmin(req) ? undefined : identity(req)!.id } });
+      if (!removed.count) return forbidden();
       return NextResponse.json({ ok: true });
     }
 

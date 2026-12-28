@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { CarFront, CheckCircle2, Wallet, ReceiptText, LockKeyhole, Copy } from 'lucide-react';
 import { useApp } from '@/components/AppContext';
 import {
@@ -65,7 +66,8 @@ export default function Page() {
           <LockKeyhole />
           여행 정산 · 총무 전용
         </h2>
-        <p>주소와 계좌를 보호하기 위해 상단의 총무전환에서 인증한 후 이용할 수 있습니다.</p>
+        <p>정산 내역은 총무 모드에서 확인할 수 있습니다. 내 연락처와 계좌는 직접 수정할 수 있어요.</p>
+        <Link className="inline-block font-bold text-blue-700" href="/profile">내 정보 수정 →</Link>
       </section>
     </div>
   );

@@ -54,12 +54,12 @@ test('로그인 시도 제한은 Cloudflare 접속 IP를 기준으로 적용한�
   const upstream = t.mock.method(globalThis, 'fetch', async () => new Response());
   const limit = t.mock.fn(async () => ({ success: false }));
   const headers = { 'CF-Connecting-IP': '192.0.2.1', 'X-Forwarded-For': '192.0.2.2' };
-  for (const path of ['/api/auth', '/api/auth/?action=login']) {
+  for (const path of ['/api/auth', '/api/auth/?action=login', '/api/profile']) {
     const response = await proxy(path, { method: 'POST', headers }, { LOGIN_LIMIT: { limit } });
     assert.equal(response.status, 429);
     assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
   }
-  assert.deepEqual(limit.mock.calls.map(c => c.arguments[0].key), ['192.0.2.1', '192.0.2.1']);
+  assert.deepEqual(limit.mock.calls.map(c => c.arguments[0].key), ['192.0.2.1', '192.0.2.1', '192.0.2.1']);
   assert.equal(upstream.mock.callCount(), 0);
 });
 

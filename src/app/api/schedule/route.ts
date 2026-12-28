@@ -1,11 +1,12 @@
-import { forbidden, groupRequired, isAdmin, isGroupVerified } from '@/lib/admin';
+import { forbidden, memberRequired, isAdmin, identity } from '@/lib/admin';
+import { transactionsForViewer } from '@/lib/public-ledger';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!identity(req)) return memberRequired();
   try {
     const events = await prisma.event.findMany({
       include: {
@@ -26,7 +27,14 @@ export async function GET(req: NextRequest) {
       orderBy: { joinedAt: 'asc' },
     });
 
-    return NextResponse.json({ events, members });
+    const admin = isAdmin(req);
+    return NextResponse.json({
+      events: events.map(event => ({
+        ...event,
+        transactions: transactionsForViewer(event.transactions, admin),
+      })),
+      members,
+    });
   } catch (error) {
     console.error('Schedule GET error:', error);
     return NextResponse.json({ error: '일정을 불러오지 못했습니다.' }, { status: 500 });
@@ -34,7 +42,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!identity(req)) return memberRequired();
   try {
     const body = await req.json();
     const { action } = body;
@@ -60,6 +68,7 @@ export async function POST(req: NextRequest) {
 
     if (action === 'rsvp') {
       const { eventId, memberId, status } = body;
+      if (memberId !== identity(req)?.id && !isAdmin(req)) return forbidden();
       if (!eventId || !memberId || !status) {
         return NextResponse.json({ error: '필수 파라미터가 누락되었습니다.' }, { status: 400 });
       }

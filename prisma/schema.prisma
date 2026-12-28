@@ -9,6 +9,7 @@ datasource db {
 
 model Member {
   contact MemberContact?
+  credential MemberCredential?
   id           String        @id @default(cuid())
   name         String
   role         String        @default("MEMBER") // "ADMIN" | "MEMBER"
@@ -167,6 +168,7 @@ model Comment {
 model MemberContact {
   memberId String @id
   member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  realName String @default("")
   address String
   phone String
   bank String
@@ -174,6 +176,14 @@ model MemberContact {
   holder String
   region String
   version Int @default(1)
+}
+
+// Never include credentials in Member scalars or return them in a profile response.
+model MemberCredential {
+  memberId String @id
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  pinHash String?
+  temporaryUntil DateTime?
 }
 
 model TripSettlement {

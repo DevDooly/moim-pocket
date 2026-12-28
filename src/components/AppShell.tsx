@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   ShieldAlert,
   UserCheck,
+  UserRound,
   Lock,
   LogOut,
   Sparkles,
@@ -22,6 +23,7 @@ import {
   Vote,
 } from 'lucide-react';
 import { useApp } from './AppContext';
+import MemberGate from './MemberGate';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const {
@@ -30,9 +32,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     currentMember,
     isAdmin,
     setting,
-    members,
     verifyGroupPin,
-    selectMember,
     logoutMember,
     logoutAll,
     verifyAdminPin,
@@ -129,68 +129,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <span>{isSubmitting ? '확인 중...' : '모임 대시보드 입장하기'}</span>
               <ChevronRight className="w-4 h-4" />
             </button>
-
-
           </form>
         </div>
       </div>
     );
   }
 
-  // 2단계: 프로필 선택 화면 (로그인 대체)
-  const activeMembers = members.filter((m) => m.isActive);
-  if (!currentMember) {
-    return (
-      <div className="min-h-screen flex flex-col justify-center items-center bg-slate-100 px-4 py-10">
-        <div className="w-full max-w-lg bg-white rounded-3xl shadow-xl overflow-hidden border border-slate-100">
-          <div className="bg-slate-900 px-6 py-8 text-white text-center">
-            <div className="mx-auto w-12 h-12 rounded-2xl bg-[#FEE500] text-slate-900 flex items-center justify-center font-extrabold text-xl mb-3">
-              👋
-            </div>
-            <h1 className="text-xl font-bold">{setting.groupName}</h1>
-            <p className="text-xs text-slate-300 mt-1">
-              본인 이름을 선택하면 바로 모임 대시보드로 접속됩니다
-            </p>
-          </div>
-
-          <div className="p-6 space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-2 gap-3">
-              {activeMembers.map((member) => (
-                <button
-                  key={member.id}
-                  onClick={() => selectMember(member)}
-                  className="flex items-center justify-between p-4 rounded-2xl border border-slate-200 hover:border-slate-900 hover:bg-amber-50/50 transition text-left group"
-                >
-                  <div>
-                    <div className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
-                      <span>{member.name}</span>
-                      {member.role === 'ADMIN' && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[#FEE500] text-slate-900 font-extrabold">
-                          총무
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-slate-400 mt-0.5">클릭하여 시작</p>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-slate-900 transition" />
-                </button>
-              ))}
-            </div>
-
-            <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
-              <span>명단에 이름이 없다면 총무에게 요청하세요</span>
-              <button
-                onClick={logoutAll}
-                className="text-slate-500 hover:text-rose-600 font-medium underline"
-              >
-                잠금화면으로
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  if (!currentMember) return <MemberGate />;
 
   const handleAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -205,7 +150,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // 모바일 하단 5탭 메뉴
+  const canElevate = currentMember.role === 'ADMIN';
+
+  // 모바일 하단 메뉴
   const mobileNavItems = [
     {
       href: '/',
@@ -248,6 +195,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       desc: '통장 잔액 및 모임 요약',
       icon: Home,
       active: pathname === '/',
+    },
+    {
+      href: '/profile',
+      label: '내 정보',
+      desc: '개인정보 및 로그인 관리',
+      icon: UserRound,
+      active: pathname === '/profile',
     },
     {
       href: '/ledger',
@@ -316,19 +270,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {/* 현재 접속 프로필 및 권한 카드 */}
           <div className="mt-5 p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
                 <span className="text-[11px] text-slate-400 block">현재 접속 멤버</span>
-                <span className="font-extrabold text-sm text-white">
+                <span className="block truncate font-extrabold text-sm text-white">
                   {currentMember.name}님
                 </span>
               </div>
               {isAdmin ? (
-                <span className="px-2 py-0.5 text-[11px] font-extrabold rounded-lg bg-[#FEE500] text-slate-900">
+                <span className="shrink-0 px-2 py-0.5 text-[11px] font-extrabold rounded-lg bg-[#FEE500] text-slate-900">
                   총무 권한 ON
                 </span>
               ) : (
-                <span className="px-2 py-0.5 text-[11px] font-semibold rounded-lg bg-white/10 text-slate-300">
+                <span className="shrink-0 px-2 py-0.5 text-[11px] font-semibold rounded-lg bg-white/10 text-slate-300">
                   일반 멤버
                 </span>
               )}
@@ -343,7 +297,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>총무모드 해제</span>
                 </button>
-              ) : (
+              ) : canElevate ? (
                 <button
                   onClick={() => setShowAdminModal(true)}
                   className="flex-1 py-1.5 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition flex items-center justify-center gap-1"
@@ -351,14 +305,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <ShieldAlert className="w-3.5 h-3.5 text-[#FEE500]" />
                   <span>총무 모드 전환</span>
                 </button>
-              )}
+              ) : null}
 
               <button
                 onClick={logoutMember}
-                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 transition"
-                title="다른 멤버로 프로필 변경"
+                className="flex-1 flex items-center justify-center gap-1 p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 transition text-xs font-semibold"
+                title="현재 회원 로그아웃 및 전환"
               >
                 <UserCheck className="w-4 h-4" />
+                {canElevate ? '전환' : '회원 전환'}
               </button>
             </div>
           </div>
@@ -414,29 +369,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* 우측(PC) / 전체(모바일) 메인 컨텐츠 래퍼 */}
       <div className="flex-1 lg:pl-72 flex flex-col min-h-screen pb-20 lg:pb-8">
         {/* 모바일 & 태블릿 상단 헤더 (lg 미만에서 표시) */}
-        <header className="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80 px-4 sm:px-6 py-3 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#FEE500] text-slate-900 flex items-center justify-center font-black text-base shadow-sm">
+        <header className="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80 px-3 sm:px-6 py-3 flex items-center justify-between gap-2">
+          <Link href="/" className="min-w-0 flex items-center gap-2">
+            <div className="hidden min-[380px]:flex w-9 h-9 shrink-0 rounded-xl bg-[#FEE500] text-slate-900 items-center justify-center font-black text-base shadow-sm">
               ₩
             </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <h1 className="font-extrabold text-slate-900 text-base leading-tight">
-                  {setting.groupName}
-                </h1>
-                {isAdmin && (
-                  <span className="px-1.5 py-0.5 text-[10px] font-extrabold rounded bg-emerald-100 text-emerald-800">
-                    총무모드 ON
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-slate-500">
-                접속 프로필: <strong className="text-slate-700">{currentMember.name}</strong>님
-              </p>
+            <div className="min-w-0">
+              <h1 className="truncate font-extrabold text-slate-900 text-base leading-tight">{setting.groupName}</h1>
+              <p className="truncate text-[11px] font-semibold text-slate-500">{currentMember.name}님</p>
             </div>
           </Link>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Link
+              href="/profile"
+              aria-current={pathname === '/profile' ? 'page' : undefined}
+              className="inline-flex items-center gap-1 rounded-xl bg-[#FEE500] hover:bg-yellow-300 px-2.5 py-2 text-xs font-bold text-slate-900"
+            >
+              <UserRound className="hidden min-[380px]:block w-3.5 h-3.5" />
+              내 정보
+            </Link>
             {isAdmin ? (
               <button
                 onClick={disableAdmin}
@@ -446,7 +398,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>총무 ON</span>
               </button>
-            ) : (
+            ) : canElevate ? (
               <button
                 onClick={() => setShowAdminModal(true)}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
@@ -455,7 +407,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <ShieldAlert className="w-3.5 h-3.5 text-slate-500" />
                 <span>총무전환</span>
               </button>
-            )}
+            ) : null}
 
             <Link
               href="/settings"
@@ -468,7 +420,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               onClick={logoutMember}
               className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition"
-              title="멤버 프로필 전환"
+              title="현재 회원 로그아웃 및 전환"
             >
               <UserCheck className="w-4 h-4" />
             </button>
@@ -487,7 +439,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="text-xs text-slate-500 bg-slate-100 px-3 py-1.5 rounded-xl">
+            <div className="hidden xl:block max-w-sm truncate text-xs text-slate-500 bg-slate-100 px-3 py-1.5 rounded-xl">
               모임통장: <strong className="text-slate-800">{setting.bankAccount || '미등록'}</strong>
             </div>
             <button
@@ -495,13 +447,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
             >
               <UserCheck className="w-3.5 h-3.5" />
-              <span>프로필 전환 ({currentMember.name})</span>
+              <span>회원 전환</span>
             </button>
           </div>
         </header>
 
         {/* 반응형 본문 컨테이너 (모바일은 패딩 컴팩트, PC는 최대 7xl 와이드 컨테이너) */}
-        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 lg:py-8 space-y-6">
+        <main key={currentMember.id + ':' + isAdmin} className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 lg:py-8 space-y-6">
           {children}
         </main>
 
@@ -530,7 +482,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* 총무 모드 PIN 입력 모달 */}
-      {showAdminModal && (
+      {canElevate && showAdminModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">

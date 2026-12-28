@@ -1,11 +1,12 @@
-import { forbidden, groupRequired, isAdmin, isGroupVerified } from '@/lib/admin';
+import { forbidden, memberRequired, isAdmin, identity, revokeMember, privateJson } from '@/lib/admin';
+import { nickname, nicknameTaken } from '@/lib/nickname';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, ensureGroupSetting, publicSetting } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  if (!isGroupVerified(req)) return groupRequired();
+  if (!identity(req)) return memberRequired();
   try {
     const setting = await ensureGroupSetting();
     const members = await prisma.member.findMany({
@@ -42,39 +43,33 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, setting: publicSetting(updated) });
     }
 
-    if (action === 'add_member') {
-      const { name, role } = body;
-      if (!name || !String(name).trim()) {
-        return NextResponse.json({ error: '멤버 이름을 입력해주세요.' }, { status: 400 });
-      }
-
-      const member = await prisma.member.create({
-        data: {
-          name: String(name).trim(),
-          role: role === 'ADMIN' ? 'ADMIN' : 'MEMBER',
-          isActive: true,
-        },
-      });
-
-      return NextResponse.json({ ok: true, member });
-    }
-
-    if (action === 'update_member') {
+    if (action === 'add_member' || action === 'update_member') {
       const { id, name, role, isActive } = body;
-      if (!id) {
-        return NextResponse.json({ error: '멤버 ID가 필요합니다.' }, { status: 400 });
+      const add = action === 'add_member';
+      const parsed = nickname.safeParse(name);
+      if ((add || name !== undefined) && !parsed.success) return privateJson({ error: '닉네임은 글자, 숫자, 공백, 점, 하이픈, 밑줄로 20자까지 입력해주세요.' }, 400);
+      if (!add && typeof id !== 'string') return privateJson({ error: '회원 ID를 확인해주세요.' }, 400);
+      if ((role !== undefined && !['MEMBER', 'ADMIN'].includes(role)) || (isActive !== undefined && typeof isActive !== 'boolean'))
+        return privateJson({ error: '회원 상태를 확인해주세요.' }, 400);
+      if (!add && id === identity(req)?.id && (role === 'MEMBER' || isActive === false)) {
+        return privateJson({ error: '현재 로그인한 총무의 권한은 해제할 수 없습니다.' }, 400);
       }
-
-      const member = await prisma.member.update({
-        where: { id },
-        data: {
-          name: name !== undefined ? String(name).trim() : undefined,
-          role: role !== undefined ? String(role) : undefined,
-          isActive: isActive !== undefined ? Boolean(isActive) : undefined,
-        },
+      const member = await prisma.$transaction(async tx => {
+        if (parsed.data && await nicknameTaken(tx, parsed.data, add ? undefined : id)) return null;
+        if (add) return tx.member.create({
+          data: { name: parsed.data!, role: role ?? 'MEMBER', credential: { create: {} } },
+        });
+        const current = await tx.member.findUniqueOrThrow({ where: { id } });
+        if ((role && role !== current.role) || isActive === false) {
+          await tx.memberCredential.updateMany({
+            where: { memberId: id }, data: { pinHash: null, temporaryUntil: null },
+          });
+        }
+        return tx.member.update({ where: { id }, data: { name: parsed.data, role, isActive } });
       });
-
-      return NextResponse.json({ ok: true, member });
+      if (!member) return privateJson({ error: '이미 사용 중인 닉네임입니다.' }, 409);
+      if (!add && (isActive === false || role !== undefined)) revokeMember(id);
+      return privateJson({ ok: true, member });
     }
 
     return NextResponse.json({ error: '잘못된 요청입니다.' }, { status: 400 });

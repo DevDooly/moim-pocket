@@ -1,4 +1,4 @@
-import { forbidden, isAdmin } from '@/lib/admin';
+import { forbidden, isAdmin, resetSessions } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import { getSqliteDbPath } from '@/lib/storage';
@@ -24,6 +24,7 @@ export async function GET(req: NextRequest) {
       status: 200,
       headers: {
         'Content-Type': 'application/octet-stream',
+        'Cache-Control': 'private, no-store',
         'Content-Disposition': `attachment; filename="gyemoim-backup-${dateStr}.db"`,
       },
     });
@@ -57,6 +58,7 @@ export async function POST(req: NextRequest) {
 
     const dbPath = getSqliteDbPath();
     fs.writeFileSync(dbPath, buffer);
+    resetSessions();
 
     return NextResponse.json({ ok: true, message: '데이터베이스 복원이 완료되었습니다.' });
   } catch (error) {

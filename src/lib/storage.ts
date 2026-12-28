@@ -31,6 +31,7 @@ export function sanitizeFolderName(name: string): string {
   return (
     name
       .trim()
+      .replace(/^\.+$/, '_')
       .replace(/[\/\\:*?"<>|]/g, '_')
       .replace(/\s+/g, '_')
       .slice(0, 80) || '기본_앨범'

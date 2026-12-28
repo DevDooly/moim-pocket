@@ -1,46 +1,35 @@
-import { adminSession, groupRequired, groupSession, isAdmin, isGroupVerified, isLive } from '@/lib/admin';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
+import {
+  allowAttempt, checkAdminCode, clearAttempts, forbidden, groupRequired, identity,
+  isAdmin, isGroupVerified, isLive, newSession, privateJson, tooMany, matchesCode,
+} from '@/lib/admin';
 
 export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json();
-    const { action, pin } = body;
-
-    if (action === 'logout') return adminSession(req, false);
-    if (action === 'logout_all') return groupSession(req, false);
-    const groupPin = (isLive(req) ? process.env.LIVE_GROUP_PIN : process.env.GROUP_PIN)?.trim();
-    const adminPin = process.env.ADMIN_PIN?.trim();
-
-    if (action === 'verify_group') {
-      if (groupPin && typeof pin === 'string' && pin.trim() === groupPin) {
-        return groupSession(req, true);
-      }
-      return NextResponse.json(
-        { ok: false, message: '모임 입장 코드(PIN)가 올바르지 않습니다.' },
-        { status: 401 }
-      );
-    }
-
-    if (action === 'verify_admin') {
-      if (!isGroupVerified(req)) return groupRequired();
-      if (adminPin && typeof pin === "string" && pin.trim() === adminPin) {
-        return adminSession(req, true);
-      }
-      return NextResponse.json(
-        { ok: false, message: '총무 인증 코드가 올바르지 않습니다.' },
-        { status: 401 }
-      );
-    }
-
-    return NextResponse.json({ ok: false, message: '잘못된 요청입니다.' }, { status: 400 });
-  } catch (error) {
-    console.error('Auth API Error:', error);
-    return NextResponse.json({ ok: false, message: '서버 오류가 발생했습니다.' }, { status: 500 });
+  if (req.headers.get('sec-fetch-site') === 'cross-site') return forbidden();
+  const { action, pin } = (await req.json().catch(() => null)) ?? {};
+  if (action === 'logout_all') return newSession(req, null, false, true);
+  if (action === 'verify_group') {
+    const live = isLive(req);
+    const scope = live ? 'live' : 'direct';
+    if (!allowAttempt(scope, 15, 60_000)) return tooMany();
+    if (!matchesCode(pin, live ? process.env.LIVE_GROUP_PIN : process.env.GROUP_PIN))
+      return privateJson({ ok: false, message: '모임 입장 코드가 올바르지 않습니다.' }, 401);
+    clearAttempts(scope);
+    return newSession(req, null);
   }
+  if (!isGroupVerified(req)) return groupRequired();
+  const user = identity(req);
+  if (action === 'logout_member') return newSession(req, null);
+  if (action === 'logout') return newSession(req, user);
+  if (action === 'verify_admin') {
+    if (user?.role !== 'ADMIN') return forbidden();
+    return checkAdminCode(pin) ?? newSession(req, user, true);
+  }
+  return privateJson({ ok: false, message: '잘못된 요청입니다.' }, 400);
 }
 
 export function GET(req: NextRequest) {
-  return NextResponse.json({ isAdmin: isAdmin(req), isGroupVerified: isGroupVerified(req) }, {
-    headers: { 'Cache-Control': 'private, no-store' },
+  return privateJson({
+    isAdmin: isAdmin(req), isGroupVerified: isGroupVerified(req), memberId: identity(req)?.id ?? null,
   });
 }

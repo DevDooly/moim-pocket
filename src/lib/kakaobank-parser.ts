@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import JSZip from 'jszip';
-import { prisma, ensureGroupSetting } from './prisma';
+import { prisma } from './prisma';
 
 export interface ParsedKakaoTx {
   dateStr: string;
@@ -472,52 +472,41 @@ export async function importKakaoTransactionsToDb(
   } = {}
 ) {
   const { autoRegisterMembers = true, skipZeroAmount = true } = options;
-  const setting = await ensureGroupSetting();
-
-  // 계좌번호가 비어있거나 기본값이면 엑셀 헤더의 계좌 정보 업데이트 가능
-  if (parsed.accountNumber && parsed.accountHolder) {
-    const accLabel = `카카오뱅크 ${parsed.accountNumber} (${parsed.accountHolder})`;
-    if (!setting.bankAccount || setting.bankAccount.includes('3333-01-2345678')) {
-      await prisma.groupSetting.update({
-        where: { id: 'default' },
-        data: { bankAccount: accLabel },
+  // 명세서의 예금주·계좌는 공개 설정이나 총무 권한의 근거로 사용하지 않습니다.
+  const newMembersSet = new Set<string>();
+  const findOrCreateMember = async (name: string) => {
+    const realName = name.trim().normalize('NFC');
+    if (!realName) return null;
+    return prisma.$transaction(async tx => {
+      const matches = await tx.memberContact.findMany({
+        where: { realName },
+        select: { member: { select: { id: true, isActive: true } } },
+        take: 2,
       });
-    }
-  }
-
-  let allMembers = await prisma.member.findMany();
-  const findOrCreateMember = async (name: string, isOwner = false) => {
-    const trimmed = name.trim();
-    if (!trimmed) return null;
-    const existing = allMembers.find((m) => m.name === trimmed);
-    if (existing) return existing;
-
-    // 한국인 실명 형태(2~4글자 한글)이고 이자/통장 등 키워드가 아닐 때만 자동 등록
-    const isPersonName =
-      /^[가-힣]{2,4}$/.test(trimmed) &&
-      !['예금이자', '일반입금', '일반이체', '오픈뱅킹', '체크카드', '모임통장'].includes(trimmed);
-
-    if (autoRegisterMembers && isPersonName) {
-      const created = await prisma.member.create({
+      // 닉네임으로 입금자를 추정하지 않습니다. 동명이인과 휴면 회원은 총무가 확인합니다.
+      if (matches.length) {
+        return matches.length === 1 && matches[0].member.isActive ? matches[0].member : null;
+      }
+      if (!autoRegisterMembers || !/^[가-힣]{2,4}$/.test(realName) ||
+          ['예금이자', '일반입금', '일반이체', '오픈뱅킹', '체크카드', '모임통장'].includes(realName)) {
+        return null;
+      }
+      const created = await tx.member.create({
         data: {
-          name: trimmed,
-          role: isOwner ? 'ADMIN' : 'MEMBER',
-          isActive: true,
+          name: '모임원-' + crypto.randomBytes(5).toString('hex'),
+          role: 'MEMBER',
+          credential: { create: {} },
+          contact: { create: { realName, address: '', phone: '', bank: '', account: '', holder: '', region: '' } },
         },
+        select: { id: true, name: true },
       });
-      allMembers.push(created);
+      newMembersSet.add(created.name);
       return created;
-    }
-    return null;
+    });
   };
-
-  if (parsed.accountHolder) {
-    await findOrCreateMember(parsed.accountHolder, true);
-  }
 
   let insertedCount = 0;
   let skippedCount = 0;
-  const newMembersSet = new Set<string>();
 
   // 오래된 거래부터 시간순 정렬하여 저장
   const sortedTxs = [...parsed.transactions].sort(
@@ -538,11 +527,7 @@ export async function importKakaoTransactionsToDb(
       continue;
     }
 
-    const beforeCount = allMembers.length;
-    const matchedMember = await findOrCreateMember(item.counterparty, false);
-    if (allMembers.length > beforeCount && matchedMember) {
-      newMembersSet.add(matchedMember.name);
-    }
+    const matchedMember = await findOrCreateMember(item.counterparty);
 
     await prisma.transaction.create({
       data: {

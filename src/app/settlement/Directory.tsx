@@ -16,7 +16,7 @@ export function Directory({ people, save }: { people: Person[]; save: (p: Profil
         회원 정보
       </h2>
       <p>
-        총무만 조회할 수 있습니다. 여행지 추천은 시·군만으로 가능하며, 자차 거리 계산에는 도로명과
+        실명과 연락처는 본인과 총무만 볼 수 있습니다. 여행지 추천은 시·군만으로 가능하며, 자차 거리 계산에는 도로명과
         건물번호 또는 지번이 필요합니다. 동·호수는 생략하세요. 정보는 서버 DB와 백업에 포함됩니다.
       </p>
       <label>
@@ -48,6 +48,7 @@ export function Directory({ people, save }: { people: Person[]; save: (p: Profil
           const val = (key: string) => String(f.get(key) || '').trim();
           save({
             memberId: id,
+            realName: val('realName'),
             address,
             region: override,
             phone: val('phone'),
@@ -59,6 +60,10 @@ export function Directory({ people, save }: { people: Person[]; save: (p: Profil
         }}
       >
         <div className="trip-fields">
+          <label>
+            이름 (비공개)
+            <input name="realName" maxLength={40} defaultValue={p.contact?.realName} />
+          </label>
           <label>
             집 주소
             <input

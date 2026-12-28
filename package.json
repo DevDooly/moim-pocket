@@ -7,8 +7,8 @@
     "dev": "next dev",
     "build": "prisma generate && next build",
     "start": "next start",
-    "db:push": "node prisma/prepare.mjs && prisma db push",
-    "db:seed": "node prisma/seed.mjs"
+    "db:push": "node prisma/prepare.mjs && prisma db push && node prisma/private-profiles.mjs",
+    "db:seed": "node prisma/seed.mjs && node prisma/private-profiles.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.5.0",

@@ -25,7 +25,7 @@ export default {
       if ((origin && origin !== url.origin) || request.headers.get('Sec-Fetch-Site') === 'cross-site') {
         return fail(403, '외부 사이트의 요청은 허용되지 않습니다.');
       }
-      if (/^\/api\/auth\/?$/.test(url.pathname)) {
+      if (/^\/api\/(auth|profile)\/?$/.test(url.pathname)) {
         const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
         const { success } = await env.LOGIN_LIMIT.limit({ key: ip });
         if (!success) return fail(429, '잠시 후에 다시 시도해주세요.');

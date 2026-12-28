@@ -12,16 +12,20 @@ import {
   Upload,
   ShieldAlert,
   Edit2,
+  KeyRound,
 } from 'lucide-react';
-import { useApp } from '@/components/AppContext';
+import { type Member, useApp } from '@/components/AppContext';
 
 export default function SettingsPage() {
-  const { isAdmin, refreshBootstrap, logoutAll } = useApp();
+  const { currentMember, isAdmin, refreshBootstrap, reloadIdentity, logoutAll } = useApp();
   const [groupName, setGroupName] = useState('');
   const [bankAccount, setBankAccount] = useState('');
   const [monthlyFee, setMonthlyFee] = useState<number>(30000);
-  const [members, setMembers] = useState<any[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
   const [savingSetting, setSavingSetting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [temporary, setTemporary] = useState<{ id: string; pin: string } | null>(null);
 
   // 멤버 추가 상태
   const [newMemberName, setNewMemberName] = useState('');
@@ -30,6 +34,7 @@ export default function SettingsPage() {
   const fetchSettings = useCallback(async () => {
     const res = await fetch('/api/settings', { cache: 'no-store' });
     const data = await res.json();
+    if (!res.ok) throw new Error(data.error || '설정을 불러오지 못했습니다.');
     if (data.setting) {
       setGroupName(data.setting.groupName || '');
       setBankAccount(data.setting.bankAccount || '');
@@ -41,8 +46,19 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
-    fetchSettings();
+    fetchSettings().catch(() => setError('설정을 불러오지 못했습니다. 다시 로그인해주세요.'));
   }, [fetchSettings]);
+
+  useEffect(() => {
+    if (!temporary) return;
+    const hide = () => setTemporary(null);
+    const timer = window.setTimeout(hide, 60_000);
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', hide);
+    };
+  }, [temporary]);
 
   const handleSaveSetting = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,65 +75,72 @@ export default function SettingsPage() {
           monthlyFee,
         }),
       });
-      if (res.ok) {
-        await refreshBootstrap();
-        alert('모임 기본 설정이 저장되었습니다.');
-      }
+      if (!res.ok) return alert((await res.json()).error || '설정을 저장하지 못했습니다.');
+      await refreshBootstrap();
+      alert('모임 기본 설정이 저장되었습니다.');
+    } catch {
+      alert('모임 기본 설정을 저장하지 못했습니다. 연결을 확인해주세요.');
     } finally {
       setSavingSetting(false);
     }
   };
 
-  const handleAddMember = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isAdmin || !newMemberName.trim()) return;
-    const res = await fetch('/api/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'add_member',
-        name: newMemberName.trim(),
-        role: newMemberRole,
-      }),
-    });
-    if (res.ok) {
-      setNewMemberName('');
+  const saveMember = async (body: Record<string, string | boolean>) => {
+    if (!isAdmin || busy) return;
+    setBusy(true);
+    setTemporary(null);
+    setError('');
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) return setError((await res.json()).error || '회원 정보를 저장하지 못했습니다.');
+      if (body.action === 'add_member') setNewMemberName('');
       await fetchSettings();
       await refreshBootstrap();
+    } catch {
+      setError('저장 결과를 확인할 수 없습니다. 새로고침 후 다시 시도해주세요.');
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleRenameMember = async (member: any) => {
-    if (!isAdmin) return;
-    const nextName = prompt('변경할 멤버 이름을 입력하세요:', member.name);
-    if (!nextName || !nextName.trim()) return;
-    await fetch('/api/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'update_member',
-        id: member.id,
-        name: nextName.trim(),
-      }),
-    });
-    await fetchSettings();
-    await refreshBootstrap();
+  const handleAddMember = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newMemberName.trim()) {
+      void saveMember({ action: 'add_member', name: newMemberName.trim(), role: newMemberRole });
+    }
   };
 
-  const handleToggleMemberActive = async (member: any) => {
-    if (!isAdmin) return;
-    const res = await fetch('/api/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'update_member',
-        id: member.id,
-        isActive: !member.isActive,
-      }),
-    });
-    if (res.ok) {
-      await fetchSettings();
-      await refreshBootstrap();
+  const handleRenameMember = (member: Member) => {
+    const name = prompt('전체 회원에게 보일 닉네임을 입력하세요. 최대 20자까지 가능합니다.', member.name)?.trim();
+    if (!name || name === member.name) return;
+    if (name.length > 20) return setError('닉네임은 20자까지 입력할 수 있습니다.');
+    void saveMember({ action: 'update_member', id: member.id, name });
+  };
+
+  const issuePin = async (member: Member) => {
+    if (!isAdmin || busy || !member.isActive || member.role === 'ADMIN') return;
+    if (!confirm(`${member.name}님의 임시 PIN을 발급할까요? 기존 PIN과 로그인은 무효가 됩니다. 본인 확인 후 발급해주세요.`)) return;
+    setBusy(true);
+    setTemporary(null);
+    setError('');
+    try {
+      const res = await fetch('/api/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reset_pin', memberId: member.id }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.temporaryPin) return setError(data.error || '임시 PIN을 발급하지 못했습니다.');
+      if (document.hidden) return setError('보안을 위해 임시 PIN을 숨겼습니다. 필요하면 재발급해주세요.');
+      setTemporary({ id: member.id, pin: data.temporaryPin });
+    } catch {
+      setError('발급 결과를 확인할 수 없습니다. 연결을 확인하고 다시 시도해주세요.');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -131,16 +154,16 @@ export default function SettingsPage() {
 
     const formData = new FormData();
     formData.append('file', file);
-    const res = await fetch('/api/backup', { method: 'POST', body: formData });
-    const data = await res.json();
-    if (res.ok) {
-      alert('DB 복원이 완료되었습니다. 데이터를 새로고침합니다.');
-      await fetchSettings();
-      await refreshBootstrap();
-    } else {
-      alert(data.error || '복원에 실패했습니다.');
+    try {
+      const res = await fetch('/api/backup', { method: 'POST', body: formData });
+      if (!res.ok) return alert((await res.json()).error || '복원에 실패했습니다.');
+      await reloadIdentity();
+      alert('복원이 완료되었습니다. 다시 로그인해주세요.');
+    } catch {
+      alert('복원 결과를 확인하지 못했습니다. 페이지를 새로고침해주세요.');
+    } finally {
+      e.target.value = '';
     }
-    e.target.value = '';
   };
 
   return (
@@ -167,7 +190,9 @@ export default function SettingsPage() {
           <div>
             <p className="font-extrabold">총무 전용 설정 페이지 안내</p>
             <p className="text-amber-700 mt-0.5">
-              상단 헤더의 <strong>[총무전환]</strong> 버튼을 눌러 총무 코드(ADMIN_PIN)를 입력하면 모임 정보 수정, 멤버 관리, DB 백업이 활성화됩니다.
+              {currentMember?.role === 'ADMIN'
+                ? '총무 모드를 켜면 모임 정보 수정, 회원 관리와 DB 백업이 가능합니다.'
+                : '모임 설정은 총무가 관리합니다. 본인의 연락처와 계좌는 내 정보에서 수정할 수 있습니다.'}
             </p>
           </div>
         </div>
@@ -232,11 +257,19 @@ export default function SettingsPage() {
       {/* ② 멤버 관리 (Soft Delete 지원) */}
       <section className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs space-y-3">
         <div>
-          <h3 className="font-extrabold text-sm text-slate-900">멤버 관리</h3>
-          <a className="text-sm font-bold text-blue-700" href="/settlement?tab=contacts">주소 · 연락처 · 정산 계좌 관리 →</a>
-          <p className="text-[11px] text-slate-400">
-            탈퇴/휴면 처리 시에도 기존 장부 기록 보존을 위해 Soft Delete(비활성화)로 안전하게 유지됩니다
+          <h3 className="font-extrabold text-sm text-slate-900">{isAdmin ? '회원 관리' : '모임 회원'}</h3>
+          <Link className="text-sm font-bold text-blue-700" href={isAdmin ? '/settlement?tab=contacts' : '/profile'}>
+            {isAdmin ? '회원별 주소 · 연락처 · 정산 계좌 관리 →' : '내 정보 수정 →'}
+          </Link>
+          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+            닉네임은 모임에 공개됩니다. 실명과 연락처는 내 정보에서 등록하세요.
           </p>
+          {isAdmin && (
+            <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+              총무가 추가한 회원이나 개인 PIN을 잊은 회원에게는 본인 확인 후 임시 PIN을 발급하세요.
+              24시간 안에 로그인하면서 새 PIN으로 바꿔야 합니다. 휴면 처리해도 장부 기록은 유지됩니다.
+            </p>
+          )}
         </div>
 
         {isAdmin && (
@@ -245,20 +278,24 @@ export default function SettingsPage() {
               type="text"
               value={newMemberName}
               onChange={(e) => setNewMemberName(e.target.value)}
-              placeholder="신규 멤버 이름 입력"
-              className="flex-1 px-3 py-2 rounded-xl border border-slate-200"
+              placeholder="공개 닉네임"
+              aria-label="신규 회원 공개 닉네임"
+              maxLength={20}
+              className="min-w-0 flex-1 px-3 py-2 rounded-xl border border-slate-200"
               required
             />
             <select
+              aria-label="신규 회원 역할"
               value={newMemberRole}
               onChange={(e) => setNewMemberRole(e.target.value as 'MEMBER' | 'ADMIN')}
               className="px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold"
             >
-              <option value="MEMBER">일반 멤버</option>
+              <option value="MEMBER">일반 회원</option>
               <option value="ADMIN">총무</option>
             </select>
             <button
               type="submit"
+              disabled={busy || !newMemberName.trim()}
               className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-slate-900 text-[#FEE500] font-extrabold shrink-0"
             >
               <UserPlus className="w-3.5 h-3.5" />
@@ -267,61 +304,77 @@ export default function SettingsPage() {
           </form>
         )}
 
+        {error && <p className="text-xs text-rose-700" role="alert">{error}</p>}
         <div className="divide-y divide-slate-100">
           {members.map((member) => (
             <div
               key={member.id}
-              className="py-2.5 flex items-center justify-between text-xs"
+              className="py-2.5 flex flex-wrap gap-2 items-center justify-between text-xs"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <span
-                  className={`font-extrabold ${
+                  className={`font-extrabold break-all ${
                     member.isActive ? 'text-slate-900' : 'text-slate-400 line-through'
                   }`}
                 >
                   {member.name}
                 </span>
                 {member.role === 'ADMIN' && (
-                  <span className="px-1.5 py-0.5 rounded bg-[#FEE500] text-slate-900 text-[10px] font-extrabold">
+                  <span className="shrink-0 px-1.5 py-0.5 rounded bg-[#FEE500] text-slate-900 text-[10px] font-extrabold">
                     총무
                   </span>
                 )}
                 {!member.isActive && (
-                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-bold">
+                  <span className="shrink-0 px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-bold">
                     휴면/탈퇴
                   </span>
                 )}
               </div>
 
               {isAdmin && (
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 ml-auto">
+                  {member.isActive && member.role !== 'ADMIN' && (
+                    <button
+                      onClick={() => issuePin(member)}
+                      disabled={busy}
+                      aria-label={`${member.name} 임시 PIN 발급`}
+                      className="inline-flex items-center gap-1 px-2 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 font-bold text-[11px] text-amber-900 disabled:opacity-50"
+                    >
+                      <KeyRound className="w-3 h-3" />
+                      임시 PIN 발급
+                    </button>
+                  )}
                   <button
                     onClick={() => handleRenameMember(member)}
+                    disabled={busy}
                     className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                    title="이름 수정"
+                    title="공개 닉네임 수정"
                   >
                     <Edit2 className="w-3.5 h-3.5" />
                   </button>
-                  <button
-                    onClick={() => handleToggleMemberActive(member)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-[11px] ${
-                      member.isActive
-                        ? 'bg-rose-50 text-rose-600 hover:bg-rose-100'
-                        : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                    }`}
-                  >
-                    {member.isActive ? (
-                      <>
-                        <UserX className="w-3 h-3" />
-                        <span>휴면처리</span>
-                      </>
-                    ) : (
-                      <>
-                        <UserCheck className="w-3 h-3" />
-                        <span>복구</span>
-                      </>
-                    )}
-                  </button>
+                  {member.id !== currentMember?.id && (
+                    <button
+                      onClick={() => saveMember({ action: 'update_member', id: member.id, isActive: !member.isActive })}
+                      disabled={busy}
+                      className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-lg font-bold text-[11px] ${
+                        member.isActive
+                          ? 'bg-rose-50 text-rose-600 hover:bg-rose-100'
+                          : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                      }`}
+                    >
+                      {member.isActive ? <UserX className="w-3 h-3" /> : <UserCheck className="w-3 h-3" />}
+                      {member.isActive ? '휴면처리' : '복구'}
+                    </button>
+                  )}
+                </div>
+              )}
+              {isAdmin && temporary?.id === member.id && (
+                <div className="w-full rounded-xl bg-amber-50 p-3 text-amber-950" role="status">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-semibold">임시 PIN <strong className="ml-2 select-all text-lg tracking-widest">{temporary.pin}</strong></p>
+                    <button onClick={() => setTemporary(null)} className="rounded-lg bg-white px-3 py-2 font-semibold">숨기기</button>
+                  </div>
+                  <p className="leading-relaxed mt-1">해당 회원에게만 따로 전달하세요. 1분이 지나거나 다른 탭으로 이동하면 화면에서 사라집니다.</p>
                 </div>
               )}
             </div>
@@ -339,8 +392,7 @@ export default function SettingsPage() {
           </h3>
         </div>
         <p className="text-xs text-slate-300 leading-relaxed">
-          현재 모임의 모든 장부, 회비 매트릭스, 일정, 투표, 게시글이 담긴 단일 SQLite DB 파일(
-          <code>gyemoim.db</code>)을 브라우저로 즉시 다운로드하여 백업할 수 있습니다.
+          백업 파일에는 모임 기록과 회원의 실명, 연락처, 주소, 계좌 정보가 모두 들어 있습니다. 총무만 접근할 수 있는 곳에 보관하세요.
         </p>
 
         {isAdmin ? (
