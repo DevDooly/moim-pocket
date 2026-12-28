@@ -9,6 +9,25 @@ export type Rates = { oil: number[]; date: string; electric: number[]; online: b
 
 const id = z.string().min(1).max(100);
 const short = z.string().trim().max(80);
+export const MAX_WAYPOINTS = 5;
+const place = z.string().trim().max(250);
+const originTag = z.string().length(64);
+const waypoints = z.array(place.min(1)).max(MAX_WAYPOINTS);
+export const roadRequest = z
+  .object({
+    memberId: id,
+    originTag,
+    destination: place.min(1),
+    waypoints,
+  })
+  .strict();
+export const roadSchema = z.object({
+  outboundMeters: z.number().int().positive().max(1500000),
+  returnMeters: z.number().int().positive().max(1500000),
+  calculatedAt: z.string().datetime(),
+  originTag,
+});
+export type Road = z.infer<typeof roadSchema>;
 export const profile = z.object({
   memberId: id,
   address: z.string().trim().max(250),
@@ -27,7 +46,7 @@ export const profile = z.object({
 });
 export type Profile = z.infer<typeof profile>;
 export const tripSchema = z.object({
-  destination: short,
+  destination: place,
   mode: z.enum(['fund', 'split']),
   riders: z
     .array(
@@ -37,6 +56,10 @@ export const tripSchema = z.object({
         model: short,
         fuel: z.enum(fuels),
         km: z.number().min(0).max(50000),
+        // Existing settlements only carry km. Keep these as manually recorded distances.
+        waypoints: waypoints.optional(),
+        road: roadSchema.optional(),
+        manualKm: z.boolean().optional(),
         efficiency: z.number().min(0).max(100),
         tier: z.number().int().min(0).max(4),
         rate: z.number().min(0).max(9999),
@@ -69,7 +92,39 @@ export type TravelEvent = {
   transactions: { description: string; amount: number }[];
   settlement: { data: Trip; version: number } | null;
 };
-export type Person = { id: string; name: string; isActive: boolean; contact: Profile | null };
+export type Person = {
+  id: string;
+  name: string;
+  isActive: boolean;
+  contact: Profile | null;
+  originTag?: string;
+};
+
+export function roadKm(road: Road) {
+  return (road.outboundMeters + road.returnMeters) / 1000;
+}
+
+function hasActual(r: Rider) {
+  return r.km > 0 && (r.manualKm ?? !r.road);
+}
+
+export function withRoad(r: Rider, road: Road): Rider {
+  const manualKm = hasActual(r);
+  return { ...r, road, manualKm, km: manualKm ? r.km : roadKm(road) };
+}
+
+export function clearRoad(r: Rider): Rider {
+  if (!r.road) return r;
+  return { ...r, road: undefined, km: hasActual(r) ? r.km : 0 };
+}
+
+export function refreshOrigins(trip: Trip, people: Person[]): Trip {
+  if (trip.locked) return trip;
+  const riders = trip.riders.map((r) =>
+    r.road && r.road.originTag !== people.find((p) => p.id === r.memberId)?.originTag ? clearRoad(r) : r,
+  );
+  return { ...trip, riders };
+}
 
 export function rider(memberId: string): Rider {
   return {
@@ -125,6 +180,9 @@ export function summarize(t: Trip) {
 }
 
 export function problem(t: Trip) {
+  if (t.riders.some((r) => r.road && (!t.destination || (!r.manualKm && r.km !== roadKm(r.road))))) {
+    return '여행지와 왕복 거리를 다시 확인하세요.';
+  }
   const ids = new Set(t.riders.map((r) => r.memberId));
   if (ids.size !== t.riders.length || t.costs.some((c) => !ids.has(c.memberId)))
     return '참석자와 결제자를 확인하세요.';

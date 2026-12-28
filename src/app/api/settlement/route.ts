@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { isAdmin, forbidden } from '@/lib/admin';
 import { prisma } from '@/lib/prisma';
 import { profile, tripSchema, problem } from '@/lib/trip';
+import { homeTag, roadsEnabled } from '@/lib/road-origin';
 
 const response = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -29,7 +30,11 @@ export async function GET(req: NextRequest) {
       },
     }),
   ]);
-  return response({ people, events });
+  return response({
+    people: people.map((p) => ({ ...p, originTag: homeTag(p.contact) })),
+    events,
+    roadsEnabled: roadsEnabled(),
+  });
 }
 
 const revision = { eventId: z.string().min(1), version: z.number().int().nonnegative() };
@@ -60,7 +65,10 @@ export async function POST(req: NextRequest) {
         });
         if (!result.count) return conflict();
       }
-      return response({ contact: { ...cmd.contact, version: version + 1 } });
+      return response({
+        contact: { ...cmd.contact, version: version + 1 },
+        originTag: homeTag(cmd.contact),
+      });
     }
     const { eventId, version } = cmd;
     const old = await prisma.tripSettlement.findUnique({ where: { eventId } });
@@ -70,10 +78,19 @@ export async function POST(req: NextRequest) {
     if (cmd.action === 'save') {
       if (saved?.locked || cmd.trip.paid.length) return conflict();
       data = cmd.trip;
-      const count = await prisma.member.count({
+      const members = await prisma.member.findMany({
         where: { id: { in: data.riders.map((r) => r.memberId) } },
+        select: { id: true, contact: { select: { memberId: true, address: true } } },
       });
-      if (count !== data.riders.length) return response({ error: '참석자 목록을 확인하세요.' }, 400);
+      if (members.length !== data.riders.length)
+        return response({ error: '참석자 목록을 확인하세요.' }, 400);
+      const origins = new Map(members.map((m) => [m.id, homeTag(m.contact)]));
+      if (data.riders.some((r) => r.road && r.road.originTag !== origins.get(r.memberId))) {
+        return response(
+          { error: '집 주소가 변경되었습니다. 새로고침 후 도로 거리를 다시 조회하세요.' },
+          409,
+        );
+      }
     } else {
       if (!saved?.locked) return conflict();
       data = saved;

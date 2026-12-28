@@ -3,7 +3,21 @@
 import { useEffect, useState } from 'react';
 import { CarFront, CheckCircle2, Wallet, ReceiptText, LockKeyhole, Copy } from 'lucide-react';
 import { useApp } from '@/components/AppContext';
-import { Person, TravelEvent, Rates, Trip, rider, summarize, problem, tripSchema } from '@/lib/trip';
+import {
+  Person,
+  TravelEvent,
+  Rates,
+  Rider,
+  Trip,
+  rider,
+  summarize,
+  problem,
+  tripSchema,
+  clearRoad,
+  refreshOrigins,
+  withRoad,
+} from '@/lib/trip';
+import { useRoadLookup } from './useRoadLookup';
 import { Directory, Planner } from './Directory';
 import { Travel } from './Travel';
 import './trip.css';
@@ -26,16 +40,18 @@ async function request(url: string, data?: unknown) {
 }
 
 function draft(event: TravelEvent, people: Person[]): Trip {
-  return (
-    event.settlement?.data || {
-      destination: event.location?.startsWith('http') ? '' : event.location?.slice(0, 80) || '',
-      mode: 'fund',
-      riders: people.filter((p) => event.rsvps.some((r) => r.memberId === p.id)).map((p) => rider(p.id)),
-      costs: [],
-      locked: false,
-      paid: [],
-    }
-  );
+  return event.settlement
+    ? refreshOrigins(event.settlement.data, people)
+    : {
+        destination: event.location?.startsWith('http') ? '' : event.location?.slice(0, 250) || '',
+        mode: 'fund',
+        riders: people
+          .filter((p) => event.rsvps.some((r) => r.memberId === p.id))
+          .map((p) => rider(p.id)),
+        costs: [],
+        locked: false,
+        paid: [],
+      };
 }
 
 export default function Page() {
@@ -63,26 +79,54 @@ function Workspace() {
   const [trip, setTrip] = useState<Trip>();
   const [dirty, setDirty] = useState(false);
   const [rates, setRates] = useState<Rates | null>(null);
+  const [configured, setConfigured] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const current = events.find((e) => e.id === id);
   const name = (key: string) => people.find((m) => m.id === key)?.name || '모임통장';
+  const routes = useRoadLookup(configured && !trip?.locked, people, (memberId, road) => {
+    setTrip((t) =>
+      t && !t.locked
+        ? {
+            ...t,
+            riders: t.riders.map((r) =>
+              r.memberId === memberId && r.mode === '자차' ? withRoad(r, road) : r,
+            ),
+          }
+        : t,
+    );
+    setDirty(true);
+    setMessage('');
+  });
+  const routing = routes.count > 0;
+  const drivers = trip?.riders.filter((r) => r.mode === '자차') ?? [];
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     request(api)
-      .then(({ people, events }: { people: Person[]; events: TravelEvent[] }) => {
-        setPeople(people);
-        setEvents(events);
-        const ev = events.find((e) => e.id === q.get('event')) || events[0];
-        if (ev) {
-          setId(ev.id);
-          setTrip(draft(ev, people));
-        }
-        setTab(q.get('tab') === 'contacts' ? 2 : ev ? 0 : 1);
-        setLoaded(true);
-      })
+      .then(
+        ({
+          people,
+          events,
+          roadsEnabled,
+        }: {
+          people: Person[];
+          events: TravelEvent[];
+          roadsEnabled: boolean;
+        }) => {
+          setConfigured(roadsEnabled);
+          setPeople(people);
+          setEvents(events);
+          const ev = events.find((e) => e.id === q.get('event')) || events[0];
+          if (ev) {
+            setId(ev.id);
+            setTrip(draft(ev, people));
+          }
+          setTab(q.get('tab') === 'contacts' ? 2 : ev ? 0 : 1);
+          setLoaded(true);
+        },
+      )
       .catch((e) => setError(e.message));
     request(api + '/prices')
       .then(setRates)
@@ -106,6 +150,7 @@ function Workspace() {
     if (dirty && !confirm('저장하지 않은 정산 변경 사항을 버릴까요?')) return;
     const ev = events.find((e) => e.id === key);
     if (ev) {
+      routes.reset();
       setTrip(draft(ev, people));
       setId(key);
       setDirty(false);
@@ -127,12 +172,20 @@ function Workspace() {
       setBusy(false);
     }
   }
-  function change(v: Partial<Trip>) {
+  function change(v: Partial<Trip> | ((t: Trip) => Partial<Trip>)) {
     if (!trip || trip.locked) return;
-    setTrip({ ...trip, ...v });
+    setTrip((t) => (t ? { ...t, ...(typeof v === 'function' ? v(t) : v) } : t));
     setDirty(true);
     setMessage('');
     setError('');
+  }
+  function editDriver(r: Rider, patch: Partial<Rider>, recalculate = false) {
+    if (!trip || trip.locked) return;
+    if (patch.mode || patch.waypoints) routes.reset(r.memberId);
+    const update = (x: Rider) => ({ ...(patch.waypoints ? clearRoad(x) : x), ...patch });
+    // Another driver's lookup can finish while this driver is being edited.
+    change((t) => ({ riders: t.riders.map((x) => (x.memberId === r.memberId ? update(x) : x)) }));
+    if (patch.mode === '자차' || recalculate) routes.lookup(trip.destination, update(r));
   }
   function submit(action: string, extra: Record<string, unknown> = {}) {
     run(async () => {
@@ -142,14 +195,25 @@ function Workspace() {
         version: current?.settlement?.version || 0,
         ...extra,
       });
-      setTrip(result.settlement.data);
+      setTrip(refreshOrigins(result.settlement.data, people));
       setEvents(events.map((e) => (e.id === id ? { ...e, settlement: result.settlement } : e)));
       setDirty(false);
       setMessage(action === 'payment' ? '송금 상태를 저장했습니다.' : '정산 내역을 저장했습니다.');
     });
   }
   function save(locked: boolean) {
-    const parsed = tripSchema.safeParse({ ...trip, locked });
+    if (routing) return;
+    if (trip?.riders.some((r) => r.mode === '자차' && r.waypoints?.some((w) => !w.trim()))) {
+      setError('빈 경유지를 입력하거나 삭제하세요.');
+      return;
+    }
+    const parsed = tripSchema.safeParse({
+      ...trip,
+      locked,
+      riders: trip?.riders.map((r) =>
+        r.mode === '자차' ? r : { ...r, waypoints: undefined, road: undefined, km: 0, manualKm: false },
+      ),
+    });
     if (!parsed.success) {
       setError('사비의 결제자·항목·금액과 이동 정보의 입력 범위를 확인하세요.');
       return;
@@ -179,7 +243,7 @@ function Workspace() {
         {tabs.map((t, i) => (
           <button
             key={t}
-            disabled={busy}
+            disabled={busy || routing}
             className={tab === i ? 'dark' : ''}
             onClick={() => {
               setTab(i);
@@ -191,7 +255,7 @@ function Workspace() {
           </button>
         ))}
       </div>
-      {(error || message || busy) && (
+      {(error || message || busy || routing) && (
         <div
           role="status"
           className={
@@ -199,7 +263,12 @@ function Workspace() {
             (error ? 'bg-red-100 text-red-900' : 'bg-teal-100 text-teal-900')
           }
         >
-          {error || (busy ? '저장 중…' : message)}
+          {error ||
+            (busy
+              ? '저장 중…'
+              : routing
+                ? '왕복 도로 거리 조회 중 · 남은 차량 ' + routes.count + '대'
+                : message)}
         </div>
       )}
       {!loaded && !error && <p>정산 정보를 불러오는 중…</p>}
@@ -211,11 +280,14 @@ function Workspace() {
               save={(contact) =>
                 run(async () => {
                   const result = await request(api, { action: 'contact', contact });
-                  setPeople(
-                    people.map((p) =>
-                      p.id === contact.memberId ? { ...p, contact: result.contact } : p,
-                    ),
+                  const updated = people.map((p) =>
+                    p.id === contact.memberId
+                      ? { ...p, contact: result.contact, originTag: result.originTag }
+                      : p,
                   );
+                  setPeople(updated);
+                  routes.reset(contact.memberId);
+                  if (trip) setTrip(refreshOrigins(trip, updated));
                   setMessage('회원 정보를 저장했습니다.');
                 })
               }
@@ -242,6 +314,7 @@ function Workspace() {
                     startAt: date + 'T10:00:00+09:00',
                   });
                   const ev = { ...event, rsvps: [], transactions: [], settlement: null };
+                  routes.reset();
                   setEvents([ev, ...events]);
                   setTrip({ ...draft(ev, people), riders: participants.map(rider) });
                   setId(ev.id);
@@ -257,7 +330,7 @@ function Workspace() {
               <section className="panel flex flex-wrap gap-3 items-end">
                 <label className="flex-1 min-w-0">
                   여행 · 모임 선택
-                  <select value={id} onChange={(e) => switchEvent(e.target.value)}>
+                  <select value={id} disabled={routing} onChange={(e) => switchEvent(e.target.value)}>
                     {events.map((ev) => (
                       <option key={ev.id} value={ev.id}>
                         {new Date(ev.startAt).toLocaleDateString('ko-KR')} · {ev.title}{' '}
@@ -266,7 +339,9 @@ function Workspace() {
                     ))}
                   </select>
                 </label>
-                <button onClick={() => setTab(1)}>+ 여행 등록</button>
+                <button disabled={routing} onClick={() => setTab(1)}>
+                  + 여행 등록
+                </button>
               </section>
               {trip && current && summary && (
                 <>
@@ -295,12 +370,26 @@ function Workspace() {
                           참석자와 이동수단 <span className="badge">{ids.length}명</span>
                         </h2>
                         <label>
-                          여행지
+                          여행지 주소 또는 장소명
                           <input
-                            maxLength={80}
-                            placeholder="이전 여행지로 기록할 장소"
+                            maxLength={250}
+                            placeholder="도로명과 건물번호 또는 정확한 장소명"
                             value={trip.destination}
-                            onChange={(e) => change({ destination: e.target.value })}
+                            onChange={(e) => {
+                              routes.reset();
+                              change({
+                                destination: e.target.value,
+                                riders: trip.riders.map(clearRoad),
+                              });
+                            }}
+                            onBlur={(e) => {
+                              if (!e.relatedTarget?.closest('button'))
+                                drivers.forEach((r) => routes.lookup(trip.destination, r));
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && !e.nativeEvent.isComposing)
+                                e.currentTarget.blur();
+                            }}
                           />
                         </label>
                         <div className="flex gap-3 flex-wrap">
@@ -319,11 +408,13 @@ function Workspace() {
                                       setError('이 회원의 사비를 먼저 옮기거나 삭제하세요.');
                                       return;
                                     }
-                                    change({
-                                      riders: e.target.checked
-                                        ? [...trip.riders, rider(p.id)]
-                                        : trip.riders.filter((r) => r.memberId !== p.id),
-                                    });
+                                    routes.reset(p.id);
+                                    const selected = e.target.checked;
+                                    change((t) => ({
+                                      riders: selected
+                                        ? [...t.riders, rider(p.id)]
+                                        : t.riders.filter((r) => r.memberId !== p.id),
+                                    }));
                                   }}
                                 />
                                 {p.name}
@@ -350,15 +441,66 @@ function Workspace() {
                             · 공공 충전요금은 출력별로 적용되며 실제 단가로 수정할 수 있습니다.
                           </p>
                         )}
+                        {!trip.locked &&
+                          (configured ? (
+                            <div className="space-y-2">
+                              <p>
+                                자차 선택과 경로 변경 시 집 주소, 여행지, 경유지를 카카오로 보내 왕복
+                                도로 거리를 계산합니다. 직접 수정한 거리는 유지됩니다.
+                              </p>
+                              {drivers.length > 0 && (
+                                <button
+                                  type="button"
+                                  disabled={
+                                    routing ||
+                                    !trip.destination.trim() ||
+                                    !drivers.some(
+                                      (r) =>
+                                        people.find((p) => p.id === r.memberId)?.originTag &&
+                                        !r.waypoints?.some((w) => !w.trim()),
+                                    )
+                                  }
+                                  onClick={() =>
+                                    drivers.forEach((r) => routes.lookup(trip.destination, r, true))
+                                  }
+                                >
+                                  자차 전체 왕복 거리 계산
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <details className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                              <summary className="cursor-pointer font-bold">
+                                도로 거리 자동 조회 · 카카오 키 설정 필요
+                              </summary>
+                              <p className="mt-2">
+                                <a
+                                  href="https://developers.kakao.com/console/app"
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  카카오 디벨로퍼스
+                                </a>
+                                에서 카카오맵을 활성화하고 서버의 .env.local에 KAKAO_REST_API_KEY를
+                                설정한 뒤 재시작하세요. 연결 전에도 실거리 입력은 가능합니다.
+                              </p>
+                            </details>
+                          ))}
                         {trip.riders.map((r) => (
                           <Travel
-                            key={r.memberId}
+                            key={id + ':' + r.memberId}
                             r={r}
                             name={name(r.memberId)}
                             rates={rates}
-                            change={(v) =>
-                              change({ riders: trip.riders.map((x) => (x === r ? { ...r, ...v } : x)) })
-                            }
+                            address={people.find((p) => p.id === r.memberId)?.contact?.address || ''}
+                            destination={trip.destination}
+                            configured={configured}
+                            locked={trip.locked}
+                            calculating={routes.calculating(r.memberId)}
+                            routeError={routes.error(r.memberId)}
+                            onRoute={() => routes.lookup(trip.destination, r, true)}
+                            onWaypointBlur={() => routes.lookup(trip.destination, r)}
+                            change={(v, recalculate) => editDriver(r, v, recalculate)}
                           />
                         ))}
                       </section>
@@ -491,8 +633,14 @@ function Workspace() {
                       ))}
                       {!trip.locked ? (
                         <div className="flex gap-2">
-                          <button onClick={() => save(false)}>임시 저장</button>
-                          <button className="primary flex-1" onClick={() => save(true)}>
+                          <button disabled={routing} onClick={() => save(false)}>
+                            임시 저장
+                          </button>
+                          <button
+                            disabled={routing}
+                            className="primary flex-1"
+                            onClick={() => save(true)}
+                          >
                             정산 확정
                           </button>
                         </div>

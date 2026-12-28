@@ -16,8 +16,8 @@ export function Directory({ people, save }: { people: Person[]; save: (p: Profil
         회원 정보
       </h2>
       <p>
-        총무만 조회할 수 있습니다. 주소는 시·군만 입력해도 됩니다. 상세 정보는 서버 DB와 백업에
-        포함됩니다.
+        총무만 조회할 수 있습니다. 여행지 추천은 시·군만으로 가능하며, 자차 거리 계산에는 도로명과
+        건물번호 또는 지번이 필요합니다. 동·호수는 생략하세요. 정보는 서버 DB와 백업에 포함됩니다.
       </p>
       <label>
         회원 선택
@@ -62,7 +62,8 @@ export function Directory({ people, save }: { people: Person[]; save: (p: Profil
           <label>
             집 주소
             <input
-              placeholder="시·군 또는 도로명 주소"
+              maxLength={250}
+              placeholder="도로명과 건물번호 또는 지번"
               value={address}
               onChange={(e) => {
                 setAddress(e.target.value);
@@ -201,7 +202,8 @@ export function Planner({
             <input
               required
               pattern=".*\S.*"
-              placeholder="추천지를 선택하거나 직접 입력"
+              maxLength={250}
+              placeholder="여행지 주소 또는 장소명"
               value={place}
               onChange={(e) => setPlace(e.target.value)}
             />

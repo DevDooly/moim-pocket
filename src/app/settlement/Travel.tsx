@@ -1,4 +1,5 @@
 import { Rider, Rates, drive, evUrl, oilUrl, fuels, modes, tiers } from '@/lib/trip';
+import { RoadRoute, type RoadRouteProps } from './RoadRoute';
 
 const kia = (model: string) => 'https://www.kia.com/kr/vehicles/' + model + '/specification/';
 const hyundai = 'https://www.hyundai.com/kr/ko/vehicles/palisade/18lc/specifications.html';
@@ -32,12 +33,8 @@ export function Travel({
   name,
   change,
   rates,
-}: {
-  r: Rider;
-  name: string;
-  change: (v: Partial<Rider>) => void;
-  rates: Rates | null;
-}) {
+  ...routing
+}: RoadRouteProps & { rates: Rates | null }) {
   const preset = cars.find((c) => c[0] === r.model && c[1] === r.fuel && c[2] === r.efficiency);
   const ev = r.fuel === '전기';
   const unit = ev ? 'kWh' : 'L';
@@ -70,6 +67,7 @@ export function Travel({
       </div>
       {r.mode === '자차' ? (
         <>
+          <RoadRoute r={r} name={name} change={change} {...routing} />
           <div className="trip-fields">
             <label>
               차종 · 사양
@@ -136,17 +134,6 @@ export function Travel({
                 min="0"
                 value={r.efficiency || ''}
                 onChange={(e) => change({ efficiency: +e.target.value })}
-              />
-            </label>
-            <label>
-              총 주행거리 (km)
-              <input
-                type="number"
-                min="0"
-                step="any"
-                placeholder="왕복 실거리"
-                value={r.km || ''}
-                onChange={(e) => change({ km: +e.target.value })}
               />
             </label>
             <label>
