@@ -87,7 +87,7 @@ export function NewPinFields({ first = false }: { first?: boolean }) {
   );
 }
 
-export function ProfileFields({ nickname, contact }: { nickname?: string; contact?: PrivateContact }) {
+export function ProfileFields({ nickname, contact, adminView = false }: { nickname?: string; contact?: PrivateContact; adminView?: boolean }) {
   const [address, setAddress] = useState(contact?.address ?? '');
   const [area, setArea] = useState(contact?.region ?? '');
   const city = region(address);
@@ -106,13 +106,13 @@ export function ProfileFields({ nickname, contact }: { nickname?: string; contac
           <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0" />
           <div className="text-xs leading-5">
             <p className="font-bold">아래 정보는 본인과 총무만 볼 수 있어요.</p>
-            <p>이름 외에는 나중에 내 정보에서 입력해도 돼요.</p>
+            <p>{adminView ? '수정한 내용은 회원의 내 정보에도 반영돼요. 개인 PIN은 변경되지 않아요.' : '이름 외에는 나중에 내 정보에서 입력해도 돼요.'}</p>
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className={labelClass}>
             이름 <span className="text-xs text-slate-500">필수</span>
-            <input name="realName" required maxLength={40} className={inputClass} defaultValue={contact?.realName} placeholder="본인 실명" />
+            <input name="realName" required maxLength={40} className={inputClass} defaultValue={contact?.realName} placeholder={adminView ? '회원 실명' : '본인 실명'} />
           </label>
           <label className={labelClass}>
             휴대폰 번호

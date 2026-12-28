@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { type Member, useApp } from '@/components/AppContext';
 import { TreasurerProfile } from './TreasurerProfile';
+import { MemberEditor } from './MemberEditor';
 
 export default function SettingsPage() {
   const { currentMember, isAdmin, canElevate, refreshBootstrap, reloadIdentity, logoutAll } = useApp();
@@ -24,6 +25,8 @@ export default function SettingsPage() {
   const [bankAccount, setBankAccount] = useState('');
   const [monthlyFee, setMonthlyFee] = useState<number>(30000);
   const [members, setMembers] = useState<Member[]>([]);
+  const [editing, setEditing] = useState<Member | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(null);
   const [savingSetting, setSavingSetting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -117,12 +120,11 @@ export default function SettingsPage() {
     }
   };
 
-  const handleRenameMember = (member: Member) => {
-    const name = prompt('전체 회원에게 보일 닉네임을 입력하세요. 최대 20자까지 가능합니다.', member.name)?.trim();
-    if (!name || name === member.name) return;
-    if (name.length > 20) return setError('닉네임은 20자까지 입력할 수 있습니다.');
-    void saveMember({ action: 'update_member', id: member.id, name });
-  };
+  const closeDeniedEditor = useCallback(() => {
+    setEditing(null);
+    setError('총무 권한을 확인해 주세요.');
+    void refreshBootstrap();
+  }, [refreshBootstrap]);
 
   const issuePin = async (member: Member) => {
     if (!isAdmin || busy || !member.isActive || member.role === 'ADMIN') return;
@@ -202,6 +204,15 @@ export default function SettingsPage() {
       )}
 
       {isAdmin && treasurer !== undefined && <TreasurerProfile members={members} linkedId={treasurer} />}
+      {isAdmin && editing && (
+        <MemberEditor key={editing.id} member={editing} onClose={() => setEditing(null)} onDenied={closeDeniedEditor}
+          onSaved={updated => {
+            setEditing(null);
+            setMembers(list => list.map(row => row.id === updated.id ? { ...row, ...updated } : row));
+            setSavedId(updated.id);
+            void reloadIdentity().catch(() => setError('저장했지만 회원 목록을 갱신하지 못했어요. 새로고침해 주세요.'));
+          }} />
+      )}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
       {/* ① 모임 기본 정보 설정 */}
       <section className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs space-y-3">
@@ -266,7 +277,7 @@ export default function SettingsPage() {
             {isAdmin ? '회원별 주소 · 연락처 · 정산 계좌 관리 →' : '내 정보 수정 →'}
           </Link>
           <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-            닉네임은 모임에 공개됩니다. 실명과 연락처는 내 정보에서 등록하세요.
+            {isAdmin ? '회원별로 정보 보기·수정을 누르면 이름, 연락처, 주소, 차량과 계좌를 확인하고 수정할 수 있습니다.' : '닉네임은 모임에 공개됩니다. 실명과 연락처는 내 정보에서 등록하세요.'}
           </p>
           {isAdmin && (
             <p className="text-xs text-slate-500 mt-1 leading-relaxed">
@@ -336,7 +347,17 @@ export default function SettingsPage() {
               </div>
 
               {isAdmin && (
-                <div className="flex items-center gap-1.5 ml-auto">
+                <div className="flex flex-wrap justify-end items-center gap-1.5 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => { setSavedId(null); setTemporary(null); setError(''); setEditing(member); }}
+                    disabled={busy}
+                    aria-label={`${member.name} 정보 보기·수정`}
+                    className="inline-flex items-center gap-1 px-2 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 font-bold text-[11px] text-blue-800 disabled:opacity-50"
+                  >
+                    <Edit2 className="w-3 h-3" />
+                    정보 보기·수정
+                  </button>
                   {member.isActive && member.role !== 'ADMIN' && member.id !== treasurer && (
                     <button
                       onClick={() => issuePin(member)}
@@ -348,14 +369,6 @@ export default function SettingsPage() {
                       임시 PIN 발급
                     </button>
                   )}
-                  <button
-                    onClick={() => handleRenameMember(member)}
-                    disabled={busy}
-                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                    title="공개 닉네임 수정"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
                   {member.id !== currentMember?.id && (
                     <button
                       onClick={() => saveMember({ action: 'update_member', id: member.id, isActive: !member.isActive })}
@@ -371,6 +384,9 @@ export default function SettingsPage() {
                     </button>
                   )}
                 </div>
+              )}
+              {isAdmin && savedId === member.id && (
+                <p role="status" className="w-full text-right font-medium text-emerald-700">회원 정보를 저장했습니다.</p>
               )}
               {isAdmin && temporary?.id === member.id && (
                 <div className="w-full rounded-xl bg-amber-50 p-3 text-amber-950" role="status">
