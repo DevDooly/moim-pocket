@@ -109,7 +109,7 @@ function SearchDialog({ choose, close, initial }: { choose: (address: string) =>
         <div ref={list} className="min-h-0 overflow-y-auto overscroll-contain" aria-busy={busy}>
           <div role="status" className="px-5 py-4 text-sm text-slate-600">
             {busy ? '주소를 찾고 있어요…' : error ? <span className="text-rose-700">{error}</span>
-              : !data ? '검색 결과에서 집 주소를 선택해주세요.'
+              : !data ? '검색 결과에서 주소를 선택해 주세요.'
               : !data.results.length ? '검색 결과가 없습니다. 지역명과 건물번호를 함께 입력해 보세요.'
               : '저장할 주소를 선택하세요.'}
           </div>

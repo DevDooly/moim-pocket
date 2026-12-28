@@ -50,6 +50,8 @@ export const profile = z.object({
 export type Profile = z.infer<typeof profile>;
 export const tripSchema = z.object({
   destination: place,
+  // Keep the basis of completed transfers visible if the schedule changes later.
+  paidDestination: place.optional(),
   mode: z.enum(['fund', 'split']),
   riders: z
     .array(
@@ -123,6 +125,23 @@ export function clearRoad(r: Rider): Rider {
   return { ...r, road: undefined, km: hasActual(r) ? r.km : 0 };
 }
 
+export function eventDestination(event: { address?: string | null; location?: string | null }) {
+  const location = event.location?.trim() ?? '';
+  return event.address?.trim() || (/^https?:/i.test(location) ? '' : location.slice(0, 250));
+}
+
+// Never move a paid transfer onto a new route. Reopening after clearing the
+// payment flags invalidates the old route while retaining manual mileage.
+export function moveTrip(trip: Trip, destination: string): Trip {
+  if (trip.paid.length) {
+    const paidDestination = trip.paidDestination ?? trip.destination;
+    const { paidDestination: _, ...base } = trip;
+    return destination === paidDestination ? { ...base, destination } : { ...base, destination, paidDestination };
+  }
+  const { paidDestination: _, ...base } = trip;
+  return { ...base, destination, locked: false, riders: trip.riders.map(clearRoad) };
+}
+
 export function refreshOrigins(trip: Trip, people: Person[]): Trip {
   if (trip.locked) return trip;
   const riders = trip.riders.map((r) => {
@@ -189,7 +208,7 @@ export function summarize(t: Trip) {
 }
 
 export function problem(t: Trip) {
-  if (t.riders.some((r) => r.road && (!t.destination || (!r.manualKm && r.km !== roadKm(r.road))))) {
+  if (t.riders.some((r) => r.road && (!(t.paidDestination ?? t.destination) || (!r.manualKm && r.km !== roadKm(r.road))))) {
     return '여행지와 왕복 거리를 다시 확인하세요.';
   }
   const ids = new Set(t.riders.map((r) => r.memberId));

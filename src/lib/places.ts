@@ -168,6 +168,19 @@ export function nationalSuggestions(history: string[]) {
   });
 }
 
+// Use the whole domestic catalogue, independent of distance or departure data.
+export function randomSuggestions(history: string[], previousCities: string[] = []) {
+  const available = unvisited(history);
+  const fresh = available.filter(([city]) => !previousCities.includes(city));
+  const repeat = available.filter(([city]) => previousCities.includes(city));
+  return Array.from({ length: Math.min(6, available.length) }, () => {
+    // Draw without replacement. Only repeat a city when fewer than six new ones remain.
+    const pool = fresh.length ? fresh : repeat;
+    const [[city, spot]] = pool.splice(Math.floor(Math.random() * pool.length), 1);
+    return { city, spot };
+  });
+}
+
 export function suggest(origins: (string | OriginPoint)[], history: string[]) {
   const points: [number, number][] = [];
   for (const origin of origins) {

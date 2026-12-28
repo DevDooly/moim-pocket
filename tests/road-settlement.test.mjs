@@ -6,6 +6,8 @@ import {
   MAX_WAYPOINTS,
   clearRoad,
   drive,
+  eventDestination,
+  moveTrip,
   problem,
   refreshOrigins,
   rider,
@@ -39,6 +41,36 @@ const trip = {
   paid: [],
   costs: [],
 };
+
+test('일정 주소·장소명 순서로 정산 도착지를 정하고 지도 링크는 제외한다', () => {
+  assert.equal(eventDestination({ address: ' 주소 ', location: '장소' }), '주소');
+  assert.equal(eventDestination({ address: null, location: ' 장소 ' }), '장소');
+  assert.equal(eventDestination({ address: ' ', location: 'https://example.org' }), '');
+});
+
+test('도착지 변경 시 수동 거리와 경유지는 유지하고 미지급 확정과 자동 거리만 초기화한다', () => {
+  const previous = { ...trip, locked: true, riders: [mapped, { ...mapped, memberId: 'b', manualKm: true, km: 123 }] };
+  const next = moveTrip(previous, '다른 곳');
+  assert.equal(next.locked, false);
+  assert.deepEqual(next.riders.map(r => r.km), [0, 123]);
+  assert(next.riders.every(r => !r.road));
+  assert.deepEqual(next.riders[0].waypoints, car.waypoints);
+  assert.equal(previous.riders[0].road, road);
+  assert.equal(problem(next), '');
+});
+
+test('지급 이후 도착지를 여러 번 수정해도 최초 정산 기준은 보존되고 원위치로 복구할 수 있다', () => {
+  const paid = { ...trip, locked: true, paid: ['>a'] };
+  const moved = moveTrip(moveTrip(paid, '변경'), '');
+  assert.equal(moved.paidDestination, trip.destination);
+  assert.equal(moved.destination, '');
+  assert.equal(problem(moved), '');
+  assert.deepEqual(moveTrip(moved, trip.destination), paid);
+  const reopened = moveTrip({ ...moved, paid: [] }, moved.destination);
+  assert.equal(reopened.paidDestination, undefined);
+  assert.equal(reopened.riders[0].km, 0);
+  assert.equal(reopened.locked, false);
+});
 
 test('왕복은 각 방향의 미터를 합산하고 교통비에서 한 번만 반올림한다', () => {
   assert.equal(roadKm(road), 282.129);

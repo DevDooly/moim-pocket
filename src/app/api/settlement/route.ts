@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { isAdmin, forbidden } from '@/lib/admin';
 import { prisma } from '@/lib/prisma';
-import { profile, tripSchema, problem } from '@/lib/trip';
+import { eventDestination, moveTrip, profile, tripSchema, problem } from '@/lib/trip';
 import { homeTag, roadsEnabled } from '@/lib/road-origin';
 
 const response = (body: unknown, status = 200) =>
@@ -12,6 +12,16 @@ const conflict = () => response({ error: '다른 화면에서 변경되었습니
 
 export async function GET(req: NextRequest) {
   if (!isAdmin(req)) return forbidden();
+  if (req.nextUrl.searchParams.get('view') === 'schedule') {
+    const events = await prisma.event.findMany({
+      orderBy: { startAt: 'desc' },
+      select: {
+        id: true, title: true, startAt: true, location: true, address: true,
+        settlement: { select: { version: true } },
+      },
+    });
+    return isAdmin(req) ? response({ events }) : forbidden();
+  }
   const [people, events] = await prisma.$transaction([
     prisma.member.findMany({
       select: {
@@ -67,7 +77,7 @@ export async function GET(req: NextRequest) {
 const revision = { eventId: z.string().min(1), version: z.number().int().nonnegative() };
 const command = z.discriminatedUnion('action', [
   z.object({ action: z.literal('contact'), contact: profile }),
-  z.object({ action: z.literal('save'), ...revision, trip: tripSchema }),
+  z.object({ action: z.literal('save'), ...revision, trip: tripSchema, expectedDestination: z.string().max(250).optional() }),
   z.object({ action: z.literal('payment'), ...revision, key: z.string(), paid: z.boolean() }),
   z.object({ action: z.literal('reopen'), ...revision }),
 ]);
@@ -112,7 +122,12 @@ async function save(req: NextRequest, tx: Prisma.TransactionClient, cmd: z.infer
   const saved = old ? tripSchema.parse(old.data) : null;
   let data;
   if (cmd.action === 'save') {
-    if (saved?.locked || cmd.trip.paid.length) return conflict();
+    if (saved?.locked || cmd.trip.paid.length || cmd.trip.paidDestination !== undefined) return conflict();
+    if (!old) {
+      const event = await tx.event.findUnique({ where: { id: eventId }, select: { address: true, location: true } });
+      if (!event || (cmd.expectedDestination !== undefined && cmd.expectedDestination !== eventDestination(event)))
+        return conflict();
+    }
     data = cmd.trip;
     const previous = new Map(saved?.riders.map((r) => [r.memberId, r]));
     const requested = data.riders.map((r) => r.memberId);
@@ -157,7 +172,8 @@ async function save(req: NextRequest, tx: Prisma.TransactionClient, cmd: z.infer
           { error: '이미 송금한 내역을 확인하세요. 완료 표시가 있으면 수정할 수 없습니다.' },
           409,
         );
-      data.locked = false;
+      if (data.paidDestination !== undefined) data = moveTrip(data, data.destination);
+      else data.locked = false;
     }
   }
   const error = problem(data);

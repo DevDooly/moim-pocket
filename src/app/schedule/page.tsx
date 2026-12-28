@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
   Calendar as CalendarIcon,
@@ -10,12 +10,19 @@ import {
   ExternalLink,
   Calculator,
   Trash2,
-  X,
+  Pencil,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
 import { useApp } from '@/components/AppContext';
-import { HomeAddress } from '@/components/HomeAddress';
+import { EventDialog, type EventAction, type ScheduleEvent } from './EventDialog';
+
+type Rsvp = { id: string; memberId: string; status: string; member: { name: string } };
+type EventCard = ScheduleEvent & {
+  rsvps: Rsvp[];
+  previousRsvps: Rsvp[];
+  transactions: { type: string; amount: number }[];
+};
 
 function mapLink(location: string | null) {
   if (!location || !/^https?:\/\//i.test(location)) return null;
@@ -31,45 +38,60 @@ function mapLink(location: string | null) {
 }
 
 export default function SchedulePage() {
-  const { currentMember, isAdmin } = useApp();
+  const { currentMember, isAdmin, refreshBootstrap } = useApp();
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
-  const [events, setEvents] = useState<any[]>([]);
+  const [events, setEvents] = useState<EventCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
   // 월간 캘린더 기준 연/월
   const [calDate, setCalDate] = useState(() => new Date());
 
-  // 새 일정 등록 모달
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [title, setTitle] = useState('');
-  const [startAt, setStartAt] = useState('');
-  const [endAt, setEndAt] = useState('');
-  const [location, setLocation] = useState('');
-  const [address, setAddress] = useState('');
-  const [description, setDescription] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [createError, setCreateError] = useState('');
+  const [command, setCommand] = useState<EventAction | null>(null);
+  const request = useRef<AbortController | null>(null);
 
   const fetchSchedule = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
     setLoadError('');
     try {
-      const res = await fetch('/api/schedule', { cache: 'no-store' });
+      const res = await fetch('/api/schedule', { cache: 'no-store', signal: controller.signal });
       if (!res.ok) throw new Error();
       const data = await res.json();
-      setEvents(data.events || []);
+      if (!controller.signal.aborted) setEvents(data.events || []);
     } catch {
+      if (controller.signal.aborted) return;
       setEvents([]);
       setLoadError('일정을 불러오지 못했습니다.');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchSchedule();
-  }, [fetchSchedule]);
+    setCommand(null);
+    setEvents([]);
+    void fetchSchedule();
+    return () => request.current?.abort();
+  }, [fetchSchedule, isAdmin, currentMember?.id]);
+
+  const refreshEvents = () => {
+    setCommand(null);
+    void fetchSchedule();
+    void refreshBootstrap();
+  };
+
+  const handleSaved = (start?: Date) => {
+    if (start) setCalDate(start);
+    refreshEvents();
+    if (typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel('moim-schedule');
+      channel.postMessage('changed');
+      channel.close();
+    }
+  };
 
   const handleRsvp = async (eventId: string, status: 'ATTEND' | 'ABSENT' | 'MAYBE') => {
     if (!currentMember) return;
@@ -83,54 +105,6 @@ export default function SchedulePage() {
         status,
       }),
     });
-    fetchSchedule();
-  };
-
-  const closeCreate = () => {
-    setShowCreateModal(false);
-    setTitle('');
-    setStartAt('');
-    setEndAt('');
-    setLocation('');
-    setAddress('');
-    setDescription('');
-    setCreateError('');
-  };
-
-  const handleCreateEvent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (saving) return;
-    setSaving(true);
-    setCreateError('');
-    try {
-      const res = await fetch('/api/schedule', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'create_event', title, location, address: address.trim() || null, description,
-          startAt: new Date(startAt).toISOString(),
-          endAt: endAt ? new Date(endAt).toISOString() : null,
-        }),
-      });
-      if (!res.ok) {
-        const result = await res.json().catch(() => null);
-        setCreateError(result?.error || '일정을 등록하지 못했습니다. 입력 내용을 확인해 주세요.');
-        return;
-      }
-      setCalDate(new Date(startAt));
-      closeCreate();
-      void fetchSchedule();
-    } catch {
-      setCreateError('일정을 등록하지 못했습니다. 연결을 확인하고 다시 시도해 주세요.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDeleteEvent = async (id: string) => {
-    if (!confirm('이 일정을 삭제하시겠습니까?')) return;
-    const response = await fetch(`/api/schedule?id=${id}`, { method: 'DELETE' });
-    if (!response.ok) return alert((await response.json()).error || '삭제하지 못했습니다.');
     fetchSchedule();
   };
 
@@ -159,7 +133,7 @@ export default function SchedulePage() {
           href="/schedule"
           className="flex-1 py-2 text-center text-xs font-extrabold rounded-xl bg-white text-slate-900 shadow-xs"
         >
-          📅 모임 일정표 & 정산
+          📅 모임 일정표
         </Link>
         <Link
           href="/polls"
@@ -193,7 +167,7 @@ export default function SchedulePage() {
         </div>
 
         <button
-          onClick={() => setShowCreateModal(true)}
+          onClick={() => setCommand({ action: 'create_event' })}
           className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-slate-900 text-[#FEE500] text-xs font-extrabold shadow-xs"
         >
           <Plus className="w-4 h-4" />
@@ -271,15 +245,15 @@ export default function SchedulePage() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6">
         {events.map((ev) => {
           const rsvps = ev.rsvps || [];
-          const attendList = rsvps.filter((r: any) => r.status === 'ATTEND');
-          const absentList = rsvps.filter((r: any) => r.status === 'ABSENT');
-          const maybeList = rsvps.filter((r: any) => r.status === 'MAYBE');
-          const myRsvp = rsvps.find((r: any) => r.memberId === currentMember?.id)?.status;
+          const attendList = rsvps.filter((r) => r.status === 'ATTEND');
+          const absentList = rsvps.filter((r) => r.status === 'ABSENT');
+          const maybeList = rsvps.filter((r) => r.status === 'MAYBE');
+          const myRsvp = rsvps.find((r) => r.memberId === currentMember?.id)?.status;
 
           // 모임 지출 연동: 이 일정에 태그된 출금 내역 총합 및 참석자 1인당 평균 사용액 계산
-          const expenseTxs = (ev.transactions || []).filter((t: any) => t.type === 'EXPENSE');
+          const expenseTxs = (ev.transactions || []).filter((t) => t.type === 'EXPENSE');
           const totalEventExpense = expenseTxs.reduce(
-            (sum: number, t: any) => sum + Number(t.amount || 0),
+            (sum, t) => sum + Number(t.amount || 0),
             0
           );
           const attendeeCount = Math.max(attendList.length, 1);
@@ -293,34 +267,37 @@ export default function SchedulePage() {
               id={'event-' + ev.id}
               className="scroll-mt-24 min-w-0 bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3 target:ring-2 target:ring-amber-300"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <span className="inline-block px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold text-[11px] mb-1">
-                    {new Date(ev.startAt).toLocaleString('ko-KR', {
-                      year: 'numeric',
-                      month: 'long',
-                      day: 'numeric',
-                      weekday: 'short',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                  <h3 className="font-extrabold text-base text-slate-900">{ev.title}</h3>
-                  <a href={`/settlement?event=${ev.id}`} className="text-sm font-bold text-blue-700">교통비 · 사비 정산 →</a>
-                </div>
-                {isAdmin && (
-                  <button
-                    onClick={() => handleDeleteEvent(ev.id)}
-                    className="p-1.5 rounded-xl hover:bg-rose-50 text-slate-400 hover:text-rose-600"
-                    title="일정 삭제"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
+              <div>
+                <span className="inline-block px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold text-[11px] mb-1">
+                  {new Date(ev.startAt).toLocaleString('ko-KR', {
+                    year: 'numeric', month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit',
+                  })}
+                  {ev.endAt && ' ~ ' + new Date(ev.endAt).toLocaleString('ko-KR', {
+                    month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit',
+                  })}
+                </span>
+                <h3 className="font-extrabold text-base text-slate-900 [overflow-wrap:anywhere]">{ev.title}</h3>
               </div>
+              {isAdmin && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                  <a href={`/settlement?event=${ev.id}`} className="py-2 text-blue-700">교통비 · 사비 정산 →</a>
+                  <div className="ml-auto flex gap-1.5">
+                    <button type="button" aria-label={ev.title + ' 일정 수정'}
+                      onClick={() => setCommand({ action: 'update_event', event: ev })}
+                      className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-3 py-2.5 text-slate-700 hover:bg-slate-200">
+                      <Pencil className="h-3.5 w-3.5" />수정
+                    </button>
+                    <button type="button" aria-label={ev.title + ' 일정 삭제'}
+                      onClick={() => setCommand({ action: 'delete_event', event: ev })}
+                      className="inline-flex items-center gap-1 rounded-xl bg-rose-50 px-3 py-2.5 text-rose-700 hover:bg-rose-100">
+                      <Trash2 className="h-3.5 w-3.5" />삭제
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {ev.description && (
-                <p className="text-xs text-slate-600 leading-relaxed">{ev.description}</p>
+                <p className="whitespace-pre-wrap text-xs text-slate-600 leading-relaxed [overflow-wrap:anywhere]">{ev.description}</p>
               )}
 
               {(ev.location || ev.address) && (
@@ -384,7 +361,7 @@ export default function SchedulePage() {
 
                 {/* 상태별 멤버 명단 표시 */}
                 <div className="bg-slate-50 rounded-xl p-3 text-[11px] space-y-1">
-                  {ev.previousRsvps?.map((r: any) => (
+                  {ev.previousRsvps?.map((r) => (
                     <p className="text-slate-500" key={r.id}>
                       연결 전 응답 (집계 제외) · {r.member.name} ·{' '}
                       {r.status === 'ATTEND' ? '참석' : r.status === 'ABSENT' ? '불참' : '미정'}
@@ -394,7 +371,7 @@ export default function SchedulePage() {
                     <span className="font-extrabold text-emerald-700 shrink-0">참석:</span>
                     <span className="text-slate-700">
                       {attendList.length > 0
-                        ? attendList.map((r: any) => r.member?.name).join(', ')
+                        ? attendList.map((r) => r.member?.name).join(', ')
                         : '-'}
                     </span>
                   </div>
@@ -402,7 +379,7 @@ export default function SchedulePage() {
                     <span className="font-extrabold text-rose-600 shrink-0">불참:</span>
                     <span className="text-slate-700">
                       {absentList.length > 0
-                        ? absentList.map((r: any) => r.member?.name).join(', ')
+                        ? absentList.map((r) => r.member?.name).join(', ')
                         : '-'}
                     </span>
                   </div>
@@ -410,7 +387,7 @@ export default function SchedulePage() {
                     <span className="font-extrabold text-amber-600 shrink-0">미정:</span>
                     <span className="text-slate-700">
                       {maybeList.length > 0
-                        ? maybeList.map((r: any) => r.member?.name).join(', ')
+                        ? maybeList.map((r) => r.member?.name).join(', ')
                         : '-'}
                     </span>
                   </div>
@@ -418,25 +395,27 @@ export default function SchedulePage() {
               </div>
 
               {/* 모임 지출 연동 요약 (이 모임 총 지출액 / 참석자 1인당 평균 사용액) */}
-              <div className="rounded-xl bg-slate-900 text-white p-3 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <Calculator className="w-4 h-4 text-[#FEE500]" />
-                  <div>
-                    <div className="text-[10px] text-slate-300">이 모임 연동 총 지출액</div>
-                    <div className="font-extrabold text-sm">
-                      ₩{totalEventExpense.toLocaleString()}
+              {isAdmin && (
+                <div className="rounded-xl bg-slate-900 text-white p-3 flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2">
+                    <Calculator className="w-4 h-4 text-[#FEE500]" />
+                    <div>
+                      <div className="text-[10px] text-slate-300">이 모임 연동 총 지출액</div>
+                      <div className="font-extrabold text-sm">
+                        ₩{totalEventExpense.toLocaleString()}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[10px] text-slate-300">
+                      참석자({attendList.length}명) 1인당 평균
+                    </div>
+                    <div className="font-extrabold text-sm text-[#FEE500]">
+                      ₩{(attendList.length > 0 ? perPersonCost : 0).toLocaleString()}
                     </div>
                   </div>
                 </div>
-                <div className="text-right">
-                  <div className="text-[10px] text-slate-300">
-                    참석자({attendList.length}명) 1인당 평균
-                  </div>
-                  <div className="font-extrabold text-sm text-[#FEE500]">
-                    ₩{(attendList.length > 0 ? perPersonCost : 0).toLocaleString()}
-                  </div>
-                </div>
-              </div>
+              )}
             </div>
           );
         })}
@@ -454,111 +433,9 @@ export default function SchedulePage() {
         )}
       </div>
 
-      {/* 일정 등록 모달 */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="new-event-title"
-            className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain bg-white rounded-3xl max-w-md min-w-0 w-full p-5 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 id="new-event-title" className="font-extrabold text-base text-slate-900">새 모임 일정 등록</h3>
-              <button
-                aria-label="일정 등록 닫기"
-                disabled={saving}
-                onClick={closeCreate}
-                className="p-1 rounded-full hover:bg-slate-100"
-              >
-                <X className="w-5 h-5 text-slate-400" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateEvent} className="text-sm">
-              <fieldset disabled={saving} className="space-y-3 min-w-0">
-                <div>
-                  <label htmlFor="event-title" className="block font-bold text-slate-600 mb-1">일정 제목</label>
-                  <input
-                    id="event-title"
-                    type="text"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="여름 가평 글램핑 여행"
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200"
-                    required
-                  />
-                </div>
-
-                <div className="grid gap-3">
-                  <div className="min-w-0">
-                    <label htmlFor="event-start" className="block font-bold text-slate-600 mb-1">시작 일시</label>
-                    <input
-                      id="event-start"
-                      type="datetime-local"
-                      value={startAt}
-                      onChange={(e) => setStartAt(e.target.value)}
-                      className="min-w-0 w-full px-3 py-2 rounded-xl border border-slate-200"
-                      required
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label htmlFor="event-end" className="block font-bold text-slate-600 mb-1">종료 일시 (선택)</label>
-                    <input
-                      id="event-end"
-                      type="datetime-local"
-                      min={startAt || undefined}
-                      value={endAt}
-                      onChange={(e) => setEndAt(e.target.value)}
-                      className="min-w-0 w-full px-3 py-2 rounded-xl border border-slate-200"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor="event-location" className="block font-bold text-slate-600 mb-1">
-                    여행지 (선택)
-                  </label>
-                  <input
-                    id="event-location"
-                    type="text"
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    placeholder="장소 이름 또는 네이버·카카오 지도 링크"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                  />
-                </div>
-
-                <HomeAddress value={address} onChange={setAddress} purpose="destination" place={location} />
-
-                <div>
-                  <label htmlFor="event-description" className="block font-bold text-slate-600 mb-1">상세 설명</label>
-                  <textarea
-                    id="event-description"
-                    rows={3}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="준비물, 회비 지원 안내 등"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                  />
-                </div>
-
-                {createError && <p role="alert" className="text-sm font-medium text-rose-700">{createError}</p>}
-                <div className="flex gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={closeCreate}
-                    className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold"
-                  >
-                    취소
-                  </button>
-                  <button
-                    type="submit"
-                    className="flex-1 py-2.5 rounded-xl bg-slate-900 text-[#FEE500] font-extrabold"
-                  >
-                    {saving ? '등록 중…' : '등록하기'}
-                  </button>
-                </div>
-              </fieldset>
-            </form>
-          </div>
-        </div>
+      {command && (command.action === 'create_event' || isAdmin) && (
+        <EventDialog command={command} onClose={() => setCommand(null)}
+          onSaved={handleSaved} onRefresh={refreshEvents} />
       )}
     </div>
   );

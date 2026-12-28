@@ -8,6 +8,7 @@ import {
   Calculator,
   Wallet,
   CalendarCheck,
+  MapPin,
   Image as ImageIcon,
   MessageSquareText,
   ShieldCheck,
@@ -152,6 +153,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const travelNav = {
+    active: pathname === '/settlement' || pathname === '/recommend',
+    ...(isAdmin
+      ? { href: '/settlement', label: '여행 정산', desc: '여행지 추천 · 교통비 · 사비 · 송금', icon: Calculator }
+      : { href: '/recommend', label: '여행지 추천', desc: '거리순 · 국내 랜덤 · 여행지 투표', icon: MapPin }),
+  };
+
   // 모바일 하단 메뉴
   const mobileNavItems = [
     {
@@ -166,7 +174,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       icon: Wallet,
       active: pathname.startsWith('/ledger'),
     },
-    { href: '/settlement', label: '여행 정산', desc: '여행지 추천 · 교통비 · 사비 · 송금', icon: Calculator, active: pathname === '/settlement' },
+    travelNav,
     {
       href: '/schedule',
       label: '일정/투표',
@@ -210,11 +218,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       icon: Wallet,
       active: pathname.startsWith('/ledger'),
     },
-    { href: '/settlement', label: '여행 정산', desc: '여행지 추천 · 교통비 · 사비 · 송금', icon: Calculator, active: pathname === '/settlement' },
+    travelNav,
     {
       href: '/schedule',
       label: '모임 일정표',
-      desc: '캘린더 · 참석 투표 · N분의1 정산',
+      desc: isAdmin ? '캘린더 · 참석 투표 · 여행 정산' : '캘린더 · 참석 투표',
       icon: CalendarCheck,
       active: pathname.startsWith('/schedule'),
     },
@@ -476,7 +484,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   }`}
                 >
                   <Icon className={`w-5 h-5 ${item.active ? 'stroke-[2.5px]' : 'stroke-[1.8px]'}`} />
-                  <span className="text-[11px] mt-1 tracking-tight">{item.label}</span>
+                  <span className="text-[10px] min-[380px]:text-[11px] mt-1 tracking-tight whitespace-nowrap">{item.label}</span>
                 </Link>
               );
             })}

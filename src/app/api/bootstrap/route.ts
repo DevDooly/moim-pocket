@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
     });
 
     const activePolls = await prisma.poll.findMany({
-      where: { isClosed: false },
+      where: { isClosed: false, OR: [{ closesAt: null }, { closesAt: { gt: now } }] },
       include: {
         options: {
           include: { votes: { where: { member: { treasurerFor: null } } } },

@@ -66,19 +66,31 @@ async function main() {
   assert(member?.id && member.name === name && member.role === 'MEMBER' && member.isActive,
     'Expected a new member with no saved address');
   const lookup = { memberIds: [member.id] };
+  await user.get('recommend', 403);
   await user.post(origins, lookup, 403);
   await user.get('schedule', 403);
   await user.post('auth', group);
+  await user.get('recommend', 403);
   await user.post(origins, lookup, 403);
   let pin;
   do pin = String(randomInt(100000, 1000000)); while ([GROUP_PIN, ADMIN_PIN].includes(pin));
   await user.post('profile', {
     action: 'register', nickname: 'trip-' + suffix, realName: 'Test ' + suffix, pin,
-    address: '', region: '', phone: '', bank: '', holder: '', account: '', vehicle: '',
+    address: '', region: '대구', phone: '', bank: '', holder: '', account: '', vehicle: '',
   });
   assert(!(await user.get('auth')).isAdmin, 'Expected regular member access');
   await user.post(origins, lookup, 403);
   await user.get('settlement', 403);
+  await user.get('settlement?view=schedule', 403);
+  await user.get('settlement/prices', 403);
+  await user.post('settlement/road', {}, 403);
+  const recs = await user.get('recommend');
+  assert.equal(recs.myRegion, '대구');
+  assert(Object.keys(recs).every(key => ['events', 'myRegion', 'ranked'].includes(key)));
+  assert(recs.events.every(e => Object.keys(e).every(key => ['id', 'startAt', 'title', 'location', 'address'].includes(key))));
+  assert(!recs.ranked || recs.ranked.every(c => c.city && c.spot && Object.keys(c).length === 2),
+    'Other members’ location details were included in recommendations');
+  console.log('PASS member-only recommendations without settlements or other members’ origins');
   const result = await admin.post(origins, lookup);
   assert(Array.isArray(result.origins) && result.origins.length === 0, 'Blank address produced an origin');
   console.log('PASS origins require treasurer access and skip a new member with no address');

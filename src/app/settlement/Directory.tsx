@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { MapPin, ContactRound } from 'lucide-react';
-import { nationalSuggestions, region, regions, suggest } from '@/lib/places';
+import { region, regions } from '@/lib/places';
+import { RecommendationChoices } from './RecommendationChoices';
 import { useApp } from '@/components/AppContext';
 import { usePlannerOrigins } from './usePlannerOrigins';
 import { useDestinationAddress } from './useDestinationAddress';
@@ -115,7 +116,9 @@ export function Planner({
   select,
   create,
   initial,
+  unsaved,
 }: {
+  unsaved: boolean;
   people: Person[];
   events: TravelEvent[];
   select: (id: string) => void;
@@ -134,8 +137,6 @@ export function Planner({
     (e) => Date.parse(e.startAt) < Date.now() && (e.settlement?.data.destination || e.location || e.address),
   );
   const visited = history.flatMap(e => [e.location || '', e.address || '', e.settlement?.data.destination || '']);
-  const choices: { city: string; spot: string; average?: number; max?: number }[] =
-    origins.length ? suggest(origins, visited) : nationalSuggestions(visited);
   return (
     <div className="grid lg:grid-cols-[1.35fr_1fr] gap-4 items-start">
       <section className="panel space-y-4">
@@ -145,8 +146,8 @@ export function Planner({
         </h2>
         <p role="status">
           {loading ? '카카오맵에서 회원의 출발지를 찾고 있어요…'
-            : !ids.length ? '함께 갈 회원을 선택해 주세요.'
-            : origins.length ? `선택한 ${ids.length}명 중 ${origins.length}명의 출발지를 반영했습니다. 이전 여행지를 제외하고 평균 거리와 가장 먼 사람의 거리가 짧은 순으로 추천합니다.`
+            : !ids.length ? '출발 인원을 선택하면 거리를 반영해요.'
+            : origins.length ? `선택한 ${ids.length}명 중 ${origins.length}명의 출발지를 반영했습니다. 이전 여행지는 제외합니다.`
             : '출발지가 없어 이전 여행지를 제외한 전국 후보를 보여드려요. 출발지를 선택하면 가까운 순으로 바뀝니다.'}
         </p>
         <div className="flex flex-wrap gap-3">
@@ -199,35 +200,15 @@ export function Planner({
             {departures.message && <p role="alert">{departures.message}</p>}
           </div>
         )}
-        {!loading && !!ids.length && !choices.length && <p>이전 여행지를 제외하면 남은 후보가 없어요. 여행지를 직접 검색해 주세요.</p>}
-        {!loading && !!ids.length && choices.map((c) => (
-          <div className="flex justify-between items-center border-t pt-3 gap-2" key={c.city}>
-            <div>
-              <strong>
-                {c.city} · {c.spot}
-              </strong>
-              {c.average !== undefined && <p>
-                편도 직선거리 약 {c.average} km · 최장 {c.max} km
-              </p>}
-              <a
-                href={'https://map.naver.com/p/search/' + encodeURIComponent(c.city + ' ' + c.spot)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                지도 보기 ↗
-              </a>
-            </div>
-            <button type="button" className="shrink-0"
-              disabled={destination.loading && destination.choice?.city === c.city}
-              onClick={() => {
-                void destination.select(c);
-                if (window.matchMedia('(max-width: 1023px)').matches)
-                  registration.current?.scrollIntoView({ block: 'start' });
-              }}>
-              {place !== c.city + ' ' + c.spot ? '선택' : destination.loading ? '조회 중…' : '선택됨'}
-            </button>
-          </div>
-        ))}
+        <RecommendationChoices
+          origins={origins} visited={visited} loading={loading} unsaved={unsaved}
+          selectedPlace={place} lookingUp={destination.loading}
+          onSelect={choice => {
+            void destination.select(choice);
+            if (window.matchMedia('(max-width: 1023px)').matches)
+              registration.current?.scrollIntoView({ block: 'start' });
+          }}
+        />
         <p>출발 지역을 직접 지정하면 우선 적용합니다. 그 외에는 기본 주소를 카카오맵에서 조회합니다. 추천 거리는 대략적인 직선거리이며 정산에는 실제 도로 거리를 사용합니다.</p>
       </section>
       <div className="space-y-4">

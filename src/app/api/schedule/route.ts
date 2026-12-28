@@ -1,9 +1,12 @@
 import { forbidden, memberRequired, isAdmin, identity, privateJson } from '@/lib/admin';
-import { transactionsForViewer } from '@/lib/public-ledger';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { activeParticipant, canParticipate, linkedLogins, previousResponders } from '@/lib/roster';
 import { z } from 'zod';
+import { createHash } from 'node:crypto';
+import { Prisma, type Event } from '@prisma/client';
+import { eventDestination, moveTrip, tripSchema } from '@/lib/trip';
+import { activeTreasurer } from '@/lib/treasurer';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,15 +23,87 @@ const eventFields = z.object({
   endAt: dateTime.or(z.literal('')).nullish(),
 });
 
+const settlementFields = { select: { version: true, data: true } };
+type ScheduleRow = Event & { settlement: { version: number; data: Prisma.JsonValue } | null };
+
+// Detect changes in both the event and its dependent settlement between
+// displaying a confirmation and committing a destructive change.
+function revision(e: ScheduleRow) {
+  return createHash('sha256').update(JSON.stringify([
+    e.id, e.title, e.description, e.location, e.address, e.startAt, e.endAt, e.settlement?.version,
+  ])).digest('hex');
+}
+
+function management(row: ScheduleRow) {
+  const trip = row.settlement && tripSchema.safeParse(row.settlement.data);
+  return {
+    revision: revision(row), isSettled: !!row.settlement,
+    settlementLocked: !!(trip?.success && trip.data.locked),
+    hasPayments: !!(trip?.success && trip.data.paid.length),
+  };
+}
+
+const conflict = () => privateJson({ error: '일정 또는 정산이 바뀌었습니다. 새로고침 후 다시 확인해 주세요.' }, 409);
+
+async function manage(req: NextRequest, id: unknown, expected: unknown, data?: z.infer<typeof eventFields>) {
+  const me = identity(req);
+  const adminId = me?.adminId;
+  if (!me || !adminId || !isAdmin(req) || req.headers.get('sec-fetch-site') === 'cross-site') return forbidden();
+  if (typeof id !== 'string' || !id || typeof expected !== 'string' || !expected) return conflict();
+  try {
+    return await prisma.$transaction(async tx => {
+      const admin = await tx.member.findFirst({ where: activeTreasurer(adminId, me.id), select: { id: true } });
+      const current = await tx.event.findUnique({ where: { id }, include: { settlement: settlementFields } });
+      if (!admin || !isAdmin(req) || identity(req) !== me) return forbidden();
+      if (!current || revision(current) !== expected) return conflict();
+      if (!data) {
+        // Remove only the schedule-owned records. Preserve bank history and photo albums.
+        await tx.transaction.updateMany({ where: { eventId: id }, data: { eventId: null } });
+        await tx.album.updateMany({ where: { eventId: id }, data: { eventId: null } });
+        await tx.tripSettlement.deleteMany({ where: { eventId: id } });
+        await tx.event.delete({ where: { id } });
+        return privateJson({ ok: true });
+      }
+      const destination = eventDestination(data);
+      if (current.settlement && destination !== eventDestination(current)) {
+        const parsed = tripSchema.safeParse(current.settlement.data);
+        if (!parsed.success) return privateJson({ error: '기존 정산 내역을 확인한 뒤 수정해 주세요.' }, 409);
+        if (parsed.data.destination !== destination) {
+          const next = moveTrip(parsed.data, destination);
+          await tx.tripSettlement.update({
+            where: { eventId: id, version: current.settlement.version },
+            data: { data: next, version: { increment: 1 } },
+          });
+        }
+      }
+      const event = await tx.event.update({ where: { id }, data: eventData(data) });
+      return privateJson({ ok: true, event });
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2025', 'P2034'].includes(error.code))
+      return conflict();
+    return privateJson({ error: '일정을 변경하지 못했습니다. 다시 시도해 주세요.' }, 500);
+  }
+}
+
+function eventData({ title, description, location, address, startAt, endAt }: z.infer<typeof eventFields>) {
+  return {
+    title, description: description || null, location: location || null, address: address || null,
+    startAt: new Date(startAt), endAt: endAt ? new Date(endAt) : null,
+  };
+}
+
 export async function GET(req: NextRequest) {
   if (!identity(req)) return memberRequired();
   try {
+    const admin = isAdmin(req);
     const events = await prisma.event.findMany({
       include: {
+        settlement: admin && settlementFields,
         rsvps: {
           include: { member: true },
         },
-        transactions: {
+        transactions: admin && {
           include: { member: true },
           orderBy: { date: 'desc' },
         },
@@ -42,25 +117,27 @@ export async function GET(req: NextRequest) {
       orderBy: { joinedAt: 'asc' },
     });
 
-    const admin = isAdmin(req);
     const links = await linkedLogins();
+    if (!identity(req) || (admin && !isAdmin(req))) return forbidden();
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     return privateJson({
-      events: events.map(event => {
+      events: events.map(row => {
+        const { settlement: _, transactions, ...event } = row;
         const archived = previousResponders(links, event.rsvps, (event.endAt ?? event.startAt) < today);
         return {
           ...event,
           rsvps: event.rsvps.filter((r) => !archived.has(r.memberId)),
           previousRsvps: event.rsvps.filter((r) => archived.has(r.memberId)),
-          transactions: transactionsForViewer(event.transactions, admin),
+          ...(admin && management(row)),
+          transactions: admin ? transactions : [],
         };
       }),
       members,
     });
   } catch (error) {
     console.error('Schedule GET error:', error);
-    return NextResponse.json({ error: '일정을 불러오지 못했습니다.' }, { status: 500 });
+    return privateJson({ error: '일정을 불러오지 못했습니다.' }, 500);
   }
 }
 
@@ -73,7 +150,8 @@ export async function POST(req: NextRequest) {
     if (!body) return privateJson({ error: '일정 요청을 확인해 주세요.' }, 400);
     const { action } = body;
 
-    if (action === 'create_event') {
+    if (action === 'create_event' || action === 'update_event') {
+      if (action === 'update_event' && !isAdmin(req)) return forbidden();
       const parsed = eventFields.safeParse(body);
       if (!parsed.success) {
         const addressError = parsed.error.issues.some(issue => issue.path[0] === 'address');
@@ -81,20 +159,12 @@ export async function POST(req: NextRequest) {
           ? '여행지 주소는 250자 이내로 입력해 주세요. 지도 링크는 여행지 칸에 넣어 주세요.'
           : '일정 제목과 날짜, 장소를 확인해 주세요.' }, 400);
       }
-      const { title, description, location, address, startAt, endAt } = parsed.data;
+      const { startAt, endAt } = parsed.data;
       if (endAt && Date.parse(endAt) < Date.parse(startAt))
         return privateJson({ error: '종료 일시가 시작 일시보다 빠릅니다.' }, 400);
 
-      const event = await prisma.event.create({
-        data: {
-          title,
-          description: description || null,
-          location: location || null,
-          address: address || null,
-          startAt: new Date(startAt),
-          endAt: endAt ? new Date(endAt) : null,
-        },
-      });
+      if (action === 'update_event') return await manage(req, body.id, body.revision, parsed.data);
+      const event = await prisma.event.create({ data: eventData(parsed.data) });
 
       return privateJson({ ok: true, event });
     }
@@ -102,8 +172,8 @@ export async function POST(req: NextRequest) {
     if (action === 'rsvp') {
       const { eventId, memberId, status } = body;
       if (memberId !== identity(req)?.id && !isAdmin(req)) return forbidden();
-      if (!eventId || !memberId || !status) {
-        return NextResponse.json({ error: '필수 파라미터가 누락되었습니다.' }, { status: 400 });
+      if (typeof eventId !== 'string' || !eventId || typeof memberId !== 'string' || !['ATTEND', 'ABSENT', 'MAYBE'].includes(status)) {
+        return privateJson({ error: '필수 파라미터가 누락되었습니다.' }, 400);
       }
       if (!(await canParticipate(memberId))) return forbidden();
 
@@ -115,31 +185,16 @@ export async function POST(req: NextRequest) {
         create: { eventId, memberId, status },
       });
 
-      return NextResponse.json({ ok: true, rsvp });
+      return privateJson({ ok: true, rsvp });
     }
 
-    return NextResponse.json({ error: '잘못된 요청입니다.' }, { status: 400 });
+    return privateJson({ error: '잘못된 요청입니다.' }, 400);
   } catch {
     return privateJson({ error: '일정 처리 중 오류가 발생했습니다.' }, 500);
   }
 }
 
 export async function DELETE(req: NextRequest) {
-  if (!isAdmin(req)) return forbidden();
-  try {
-    const { searchParams } = new URL(req.url);
-    const id = searchParams.get('id');
-    if (!id) {
-      return NextResponse.json({ error: '일정 ID가 필요합니다.' }, { status: 400 });
-    }
-
-    if (await prisma.tripSettlement.findUnique({ where: { eventId: id } })) {
-      return NextResponse.json({ error: '정산 기록이 있는 일정은 삭제할 수 없습니다.' }, { status: 409 });
-    }
-    await prisma.event.delete({ where: { id } });
-    return NextResponse.json({ ok: true });
-  } catch (error) {
-    console.error('Schedule DELETE error:', error);
-    return NextResponse.json({ error: '일정 삭제에 실패했습니다.' }, { status: 500 });
-  }
+  const params = req.nextUrl.searchParams;
+  return manage(req, params.get('id'), params.get('revision'));
 }

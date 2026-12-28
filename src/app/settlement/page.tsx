@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { CarFront, CheckCircle2, Wallet, ReceiptText, LockKeyhole, Copy } from 'lucide-react';
+import { CarFront, CheckCircle2, Wallet, ReceiptText, Copy } from 'lucide-react';
+import { MemberRecommendations } from '../recommend/MemberRecommendations';
 import { useApp } from '@/components/AppContext';
 import {
   Person,
@@ -15,6 +15,7 @@ import {
   problem,
   tripSchema,
   clearRoad,
+  eventDestination,
   refreshOrigins,
   withRoad,
 } from '@/lib/trip';
@@ -45,7 +46,7 @@ function draft(event: TravelEvent, people: Person[]): Trip {
   return event.settlement
     ? refreshOrigins(event.settlement.data, people)
     : {
-        destination: event.address?.trim() || (/^https?:/i.test(event.location || '') ? '' : event.location?.slice(0, 250) || ''),
+        destination: eventDestination(event),
         mode: 'fund',
         riders: people
           .filter((p) => !p.deleted && event.rsvps.some((r) => r.memberId === p.id))
@@ -58,29 +59,22 @@ function draft(event: TravelEvent, people: Person[]): Trip {
 
 export default function Page() {
   const { isAdmin } = useApp();
-  return isAdmin ? (
-    <Workspace />
-  ) : (
-    <div className="trips">
-      <section className="panel space-y-3">
-        <h2>
-          <LockKeyhole />
-          여행 정산 · 총무 전용
-        </h2>
-        <p>정산 내역은 총무 모드에서 확인할 수 있습니다. 내 연락처와 계좌는 직접 수정할 수 있어요.</p>
-        <Link className="inline-block font-bold text-blue-700" href="/profile">내 정보 수정 →</Link>
-      </section>
-    </div>
-  );
+  return isAdmin ? <Workspace /> : <MemberRecommendations />;
+}
+
+function scheduleKey(e?: TravelEvent) {
+  return JSON.stringify(e && [e.id, e.title, e.startAt, e.location, e.address, e.settlement?.version]);
 }
 
 function Workspace() {
+  const { refreshBootstrap } = useApp();
   const [people, setPeople] = useState<Participant[]>([]);
   const [events, setEvents] = useState<TravelEvent[]>([]);
   const [id, setId] = useState('');
   const [tab, setTab] = useState(0);
   const [trip, setTrip] = useState<Trip>();
   const [dirty, setDirty] = useState(false);
+  const [stale, setStale] = useState(false);
   const [rates, setRates] = useState<Rates | null>(null);
   const [configured, setConfigured] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -108,6 +102,12 @@ function Workspace() {
   });
   const routing = routes.count > 0;
   const drivers = trip?.riders.filter((r) => r.mode === '자차' && !deleted.has(r.memberId)) ?? [];
+  // Open a changed schedule with fresh routes. Never recalculate while typing
+  // an address, while reading recommendations, or against a locked payment.
+  useEffect(() => {
+    if (tab || !configured || !trip?.destination || trip.locked || dirty) return;
+    drivers.forEach(r => routes.lookup(trip.destination, r));
+  }, [tab, configured, id, current?.settlement?.version, current?.address, current?.location]);
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     request(api)
@@ -138,6 +138,55 @@ function Workspace() {
       .then(setRates)
       .catch(() => setRates({ oil: [], date: '', electric: [], online: false }));
   }, []);
+
+  // Recheck lightweight event metadata on tab switches and after edits made
+  // in other tabs. A concurrent change must never discard unsaved expenses.
+  useEffect(() => {
+    if (!loaded || busy) return;
+    let disposed = false;
+    let pending = false;
+    async function sync() {
+      if (pending || disposed) return;
+      pending = true;
+      try {
+        const latest: TravelEvent[] = (await request(api + '?view=schedule')).events;
+        if (disposed || (latest.length === events.length &&
+          latest.every((row, i) => scheduleKey(row) === scheduleKey(events[i])))) return;
+        const data: { events: TravelEvent[]; people: Participant[] } = await request(api);
+        if (disposed) return;
+        const updated = data.events.find(e => e.id === id);
+        const changed = scheduleKey(updated) !== scheduleKey(current);
+        if (changed && dirty) {
+          routes.reset();
+          setStale(true);
+          return;
+        }
+        setEvents(data.events);
+        if (changed || !id) {
+          routes.reset();
+          const selected = updated || data.events[0];
+          setPeople(data.people);
+          setTrip(selected && draft(selected, data.people));
+          setId(selected?.id || '');
+          if (!selected && tab === 0) setTab(1);
+          setMessage(updated ? '변경된 일정과 정산을 반영했어요.' : '최신 일정 목록을 불러왔어요.');
+          setError('');
+        }
+      } catch {
+        // Explicit saves still validate the version if a background check fails.
+      } finally { pending = false; }
+    }
+    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('moim-schedule') : null;
+    if (channel) channel.onmessage = sync;
+    const timer = window.setInterval(() => { if (!document.hidden) void sync(); }, 30000);
+    window.addEventListener('focus', sync);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', sync);
+      channel?.close();
+    };
+  }, [busy, loaded, events, id, dirty, tab]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -160,6 +209,7 @@ function Workspace() {
       setTrip(draft(ev, people));
       setId(key);
       setDirty(false);
+      setStale(false);
       setTab(0);
       setError('');
       setMessage('');
@@ -237,7 +287,8 @@ function Workspace() {
       setError(issue);
       return;
     }
-    submit('save', { trip: parsed.data });
+    if (stale) return;
+    submit('save', { trip: parsed.data, expectedDestination: current && eventDestination(current) });
   }
   async function copy(value: string) {
     try {
@@ -288,6 +339,10 @@ function Workspace() {
         </div>
       )}
       {!loaded && !error && <p>정산 정보를 불러오는 중…</p>}
+      {stale && <div className="panel space-y-2" role="alert">
+        다른 화면에서 이 일정이나 정산이 변경됐습니다. 작성 중인 내용은 저장되지 않았습니다.
+        <button type="button" className="block" onClick={() => window.location.reload()}>최신 일정 다시 불러오기</button>
+      </div>}
       {loaded && (
         <fieldset disabled={busy}>
           {tab === 2 && (
@@ -311,6 +366,7 @@ function Workspace() {
           )}
           {tab === 1 && (
             <Planner
+              unsaved={dirty}
               people={roster}
               initial={roster.filter((p) => p.isActive && (ids.includes(p.id) || historical.has(p.id))).map((p) => p.id)}
               events={events}
@@ -335,6 +391,8 @@ function Workspace() {
                   setEvents([ev, ...events]);
                   setTrip({ ...draft(ev, people), riders: participants.map(rider) });
                   setId(ev.id);
+                  setStale(false);
+                  void refreshBootstrap();
                   setTab(0);
                   setDirty(true);
                   setMessage('일정을 등록했습니다. 이동수단을 확인하고 정산 초안을 저장하세요.');
@@ -409,6 +467,13 @@ function Workspace() {
                             }}
                           />
                         </label>
+                        {trip.paidDestination !== undefined && (
+                          <div className="rounded-xl bg-amber-50 p-3 text-sm" role="status">
+                            일정의 도착지가 변경됐어요. 기존 송금 내역과 금액은 변경 전 도착지
+                            ({trip.paidDestination || '주소 미등록'}) 기준입니다. 송금 완료 표시를 모두 해제한 뒤
+                            확정을 취소하면 새 도착지로 거리를 다시 조회합니다.
+                          </div>
+                        )}
                         <div className="flex gap-3 flex-wrap">
                           {people
                             .filter((p) => (p.isActive && !p.deleted && !historical.has(p.id)) || ids.includes(p.id))
@@ -659,11 +724,11 @@ function Workspace() {
                       ))}
                       {!trip.locked ? (
                         <div className="flex gap-2">
-                          <button disabled={routing} onClick={() => save(false)}>
+                          <button disabled={routing || stale} onClick={() => save(false)}>
                             임시 저장
                           </button>
                           <button
-                            disabled={routing}
+                            disabled={routing || stale}
                             className="primary flex-1"
                             onClick={() => save(true)}
                           >
