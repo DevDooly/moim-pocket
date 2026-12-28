@@ -69,14 +69,39 @@ export function matchDestination({ city, spot }: Destination, results: Candidate
   return { address: '', candidates };
 }
 
-export async function searchDestination(choice: Destination, signal: AbortSignal) {
+export async function lookupPlaces(query: string, signal: AbortSignal, attraction = false): Promise<Candidate[]> {
   const response = await fetch('/api/profile/address', {
     method: 'POST', cache: 'no-store', signal,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query: choice.city + ' ' + arrivalSpot(choice), page: 1, purpose: 'attraction' }),
+    body: JSON.stringify({ query, page: 1, ...(attraction && { purpose: 'attraction' }) }),
   });
   if (!response.ok) throw new Error('주소 조회 실패');
   const body = await response.json();
   if (!Array.isArray(body?.results)) throw new Error('잘못된 주소 응답');
-  return matchDestination(choice, body.results);
+  return body.results;
+}
+
+export async function searchDestination(choice: Destination, signal: AbortSignal) {
+  const results = await lookupPlaces(choice.city + ' ' + arrivalSpot(choice), signal, true);
+  return matchDestination(choice, results);
+}
+
+// Free-text choices may be a building, a landmark or a numbered street. A
+// partial match or two places with the same name require a selection.
+export function matchPollPlace(query: string, results: Candidate[]) {
+  const name = compact(query);
+  const options = results.filter(item => typeof item?.address === 'string' && !!item.address.trim()
+    && item.address.length <= 250 && typeof item.building === 'string');
+  const matches = options.filter(({ building, address }) => {
+    const place = compact(building);
+    if (name === place || name === compact(address)) return true;
+    if (!place || !name.endsWith(place)) return false;
+    const area = name.slice(0, -place.length);
+    return area.length >= 2 && address.split(/\s+/).slice(0, 2).some(word =>
+      [area, area + '시', area + '군', area + '광역시', area + '특별시'].includes(word));
+  });
+  if (matches.length === 1)
+    return { address: matches[0].address, label: matches[0].building || query, candidates: [] };
+  const candidates = (matches.length ? matches : options).slice(0, 4).map(({ address, building }) => ({ address, building }));
+  return { address: '', label: query, candidates };
 }

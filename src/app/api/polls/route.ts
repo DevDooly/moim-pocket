@@ -3,7 +3,8 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { memberRequired, identity, forbidden, isAdmin, privateJson } from '@/lib/admin';
 import { prisma } from '@/lib/prisma';
-import { activeParticipant, linkedLogins, previousResponders } from '@/lib/roster';
+import { activeParticipant, linkedLogins } from '@/lib/roster';
+import { pollResult } from '@/lib/poll-result';
 import { activeTreasurer } from '@/lib/treasurer';
 
 export const dynamic = 'force-dynamic';
@@ -13,6 +14,7 @@ const text = z.string().trim().min(1);
 const command = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('create_poll'),
+    isTravel: z.boolean().optional(),
     title: text, options: z.array(text).min(2),
     allowMultiple: z.boolean().default(false),
     allowAddOption: z.boolean().default(true),
@@ -38,7 +40,10 @@ export async function GET(req: NextRequest) {
     const member = { id: true, name: true };
     const [polls, activeMembers, links] = await Promise.all([
       prisma.poll.findMany({
-        include: { options: { include: { votes: { include: { member: { select: member } } } } } },
+        include: {
+          schedule: { select: { isTravel: true, eventId: true } },
+          options: { include: { votes: { include: { member: { select: member } } } } },
+        },
         orderBy: { createdAt: 'desc' },
       }),
       prisma.member.findMany({ where: activeParticipant, select: member, orderBy: { joinedAt: 'asc' } }),
@@ -49,10 +54,10 @@ export async function GET(req: NextRequest) {
     return privateJson({
       activeMembers,
       polls: polls.map((poll) => {
-        const isClosed = poll.isClosed || !!poll.closesAt && poll.closesAt <= now;
-        const archived = previousResponders(links, poll.options.flatMap((o) => o.votes), isClosed);
+        const { archived, ...result } = pollResult(poll, links, now);
+        const { schedule: _, ...details } = poll;
         return {
-          ...poll, isClosed,
+          ...details, ...result,
           options: poll.options.map((option) => ({
             ...option,
             votes: option.votes.filter((v) => !archived.has(v.memberId)),
@@ -109,6 +114,7 @@ export async function POST(req: NextRequest) {
       const poll = await prisma.poll.create({
         data: {
           title: cmd.title, allowMultiple: cmd.allowMultiple, allowAddOption: cmd.allowAddOption, closesAt,
+          schedule: cmd.isTravel === undefined ? undefined : { create: { isTravel: cmd.isTravel } },
           options: { create: cmd.options.map(text => ({ text })) },
         },
       });

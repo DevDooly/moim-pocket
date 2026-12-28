@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   Calendar as CalendarIcon,
   List,
@@ -38,14 +39,26 @@ function mapLink(location: string | null) {
 }
 
 export default function SchedulePage() {
+  return <React.Suspense fallback={<p>일정을 불러오는 중…</p>}><Schedule /></React.Suspense>;
+}
+
+function Schedule() {
+  const selectedId = useSearchParams().get('event');
+  const selectedCard = useRef<HTMLDivElement>(null);
   const { currentMember, isAdmin, refreshBootstrap } = useApp();
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
   const [events, setEvents] = useState<EventCard[]>([]);
+  const selected = events.find(ev => ev.id === selectedId);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
   // 월간 캘린더 기준 연/월
   const [calDate, setCalDate] = useState(() => new Date());
+  useEffect(() => {
+    if (!selected?.startAt) return;
+    setCalDate(new Date(selected.startAt));
+    selectedCard.current?.scrollIntoView({ block: 'start' });
+  }, [selectedId, selected?.startAt]);
 
   const [command, setCommand] = useState<EventAction | null>(null);
   const request = useRef<AbortController | null>(null);
@@ -265,7 +278,9 @@ export default function SchedulePage() {
             <div
               key={ev.id}
               id={'event-' + ev.id}
-              className="scroll-mt-24 min-w-0 bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3 target:ring-2 target:ring-amber-300"
+              ref={selectedId === ev.id ? selectedCard : undefined}
+              className={'scroll-mt-24 min-w-0 bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3 target:ring-2 target:ring-amber-300' +
+                (selectedId === ev.id ? ' ring-2 ring-amber-300' : '')}
             >
               <div>
                 <span className="inline-block px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold text-[11px] mb-1">

@@ -4,8 +4,8 @@ import { prisma } from './prisma';
 // itself intact for receipts, past responses and settlement snapshots.
 export const activeParticipant = { isActive: true, treasurerFor: null };
 
-export async function linkedLogins() {
-  const links = await prisma.treasurerLink.findMany({ select: { adminId: true, memberId: true } });
+export async function linkedLogins(db: Pick<typeof prisma, 'treasurerLink'> = prisma) {
+  const links = await db.treasurerLink.findMany({ select: { adminId: true, memberId: true } });
   return new Map(links.map(({ adminId, memberId }) => [adminId, memberId]));
 }
 

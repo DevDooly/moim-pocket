@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { Prisma, type Event } from '@prisma/client';
 import { eventDestination, moveTrip, tripSchema } from '@/lib/trip';
 import { activeTreasurer } from '@/lib/treasurer';
+import { pollResult } from '@/lib/poll-result';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,6 +94,54 @@ function eventData({ title, description, location, address, startAt, endAt }: z.
   };
 }
 
+const fromPoll = eventFields.extend({
+  pollId: z.string().min(1).max(100),
+  optionId: z.string().min(1).max(100),
+});
+const pollConflict = () => privateJson({ error: '투표 결과나 등록된 일정이 변경됐습니다. 투표를 다시 확인해 주세요.' }, 409);
+
+async function createFromPoll(req: NextRequest, input: unknown) {
+  const me = identity(req);
+  const adminId = me?.adminId;
+  if (!me || !adminId || !isAdmin(req)) return forbidden();
+  const parsed = fromPoll.safeParse(input);
+  if (!parsed.success) return privateJson({ error: '투표와 여행지 정보를 확인해 주세요.' }, 400);
+  const { pollId, optionId, ...fields } = parsed.data;
+  try {
+    return await prisma.$transaction(async tx => {
+      const admin = await tx.member.findFirst({ where: activeTreasurer(adminId, me.id), select: { id: true } });
+      if (!admin || !isAdmin(req) || identity(req) !== me) return forbidden();
+      const poll = await tx.poll.findUnique({
+        where: { id: pollId },
+        select: {
+          isClosed: true, closesAt: true,
+          schedule: { select: { isTravel: true, eventId: true } },
+          options: { select: { id: true, text: true, votes: { select: { memberId: true } } } },
+        },
+      });
+      if (!poll || poll.schedule?.eventId) return pollConflict();
+      const result = pollResult(poll, await linkedLogins(tx));
+      const winner = poll.options.find(o => o.id === optionId);
+      if (!winner || !result.winnerOptionIds.includes(optionId) || winner.text.trim() !== fields.location)
+        return pollConflict();
+      if (!isAdmin(req) || identity(req) !== me) return forbidden();
+      const event = await tx.event.create({ data: eventData({ ...fields, location: winner.text.trim() }) });
+      // A duplicate attempt must roll back the event too, including concurrent
+      // submissions for different winners of a tied poll.
+      if (poll.schedule) {
+        await tx.pollSchedule.update({ where: { pollId, AND: { eventId: null } }, data: { eventId: event.id } });
+      } else {
+        await tx.pollSchedule.create({ data: { pollId, isTravel: true, eventId: event.id } });
+      }
+      return privateJson({ ok: true, event });
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2003', 'P2025', 'P2034'].includes(error.code))
+      return pollConflict();
+    return privateJson({ error: '여행 일정을 등록하지 못했습니다. 다시 시도해 주세요.' }, 500);
+  }
+}
+
 export async function GET(req: NextRequest) {
   if (!identity(req)) return memberRequired();
   try {
@@ -150,8 +199,8 @@ export async function POST(req: NextRequest) {
     if (!body) return privateJson({ error: '일정 요청을 확인해 주세요.' }, 400);
     const { action } = body;
 
-    if (action === 'create_event' || action === 'update_event') {
-      if (action === 'update_event' && !isAdmin(req)) return forbidden();
+    if (action === 'create_event' || action === 'update_event' || action === 'create_from_poll') {
+      if (action !== 'create_event' && !isAdmin(req)) return forbidden();
       const parsed = eventFields.safeParse(body);
       if (!parsed.success) {
         const addressError = parsed.error.issues.some(issue => issue.path[0] === 'address');
@@ -164,6 +213,7 @@ export async function POST(req: NextRequest) {
         return privateJson({ error: '종료 일시가 시작 일시보다 빠릅니다.' }, 400);
 
       if (action === 'update_event') return await manage(req, body.id, body.revision, parsed.data);
+      if (action === 'create_from_poll') return await createFromPoll(req, body);
       const event = await prisma.event.create({ data: eventData(parsed.data) });
 
       return privateJson({ ok: true, event });

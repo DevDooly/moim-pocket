@@ -3,8 +3,9 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Plus, CheckCircle2, Trash2, UserX, X, PlusCircle } from 'lucide-react';
+import { CalendarDays, Plus, CheckCircle2, Trash2, UserX, X, PlusCircle } from 'lucide-react';
 import { useApp } from '@/components/AppContext';
+import { EventDialog } from '../schedule/EventDialog';
 
 type Member = { id: string; name: string };
 type Vote = { memberId: string; member: Member };
@@ -16,13 +17,88 @@ type Poll = {
   closesAt: string | null;
   allowAddOption: boolean;
   allowMultiple: boolean;
+  isTravel: boolean;
+  scheduledEventId: string | null;
+  winnerOptionIds: string[];
   options: Option[];
 };
 type PollAction =
   | { action: 'vote'; pollId: string; memberId: string; optionIds: string[] }
   | { action: 'add_option'; pollId: string; text: string }
   | { action: 'close_poll' | 'delete_poll'; pollId: string }
-  | { action: 'create_poll'; title: string; options: string[]; allowMultiple: boolean; allowAddOption: boolean; closesAt: string | null };
+  | { action: 'create_poll'; title: string; options: string[]; allowMultiple: boolean; allowAddOption: boolean; isTravel: boolean; closesAt: string | null };
+
+const scheduleLink = (eventId: string) => '/schedule?event=' + encodeURIComponent(eventId);
+
+function TravelResult({ poll, disabled, onSaved, onRefresh }: {
+  poll: Poll;
+  disabled: boolean;
+  onSaved: (eventId?: string) => void;
+  onRefresh: () => void;
+}) {
+  const { isAdmin } = useApp();
+  const [choice, setChoice] = useState('');
+  const [registering, setRegistering] = useState<Option | null>(null);
+  // Use the server's winners and counted votes only. Historical responses are separate.
+  const winners = poll.options.filter(o => o.votes.length > 0 && poll.winnerOptionIds.includes(o.id));
+  const tied = winners.length > 1;
+  const selected = tied ? winners.find(o => o.id === choice) : winners[0];
+  const canRegister = isAdmin && !poll.scheduledEventId && !!winners.length;
+  return (
+    <section aria-label="여행지 투표 결과"
+      className="space-y-2 rounded-xl border border-teal-100 bg-teal-50 p-3 text-xs text-teal-950">
+      {!winners.length ? (
+        <p>모든 여행지가 0표로 마감되어 선정된 곳이 없습니다.</p>
+      ) : (
+        <>
+          <h4 className="font-bold">{tied ? '공동 1위' : '최다 득표 여행지'}</h4>
+          {tied && canRegister && <p>일정에 등록할 여행지를 한 곳 선택해 주세요.</p>}
+          <ul className="space-y-1.5">
+            {winners.map(option => {
+              const result = <span className="flex flex-1 min-w-0 justify-between gap-3 text-sm font-bold">
+                <span className="min-w-0 [overflow-wrap:anywhere]">{option.text}</span>
+                <span className="shrink-0">{option.votes.length}표</span>
+              </span>;
+              return (
+                <li key={option.id}>
+                  {tied && canRegister ? (
+                    <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-white px-3 py-2.5">
+                      <input type="radio" name={'winner-' + poll.id} disabled={disabled}
+                        checked={choice === option.id} onChange={() => setChoice(option.id)}
+                        className="accent-teal-700" />
+                      {result}
+                    </label>
+                  ) : result}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      {poll.scheduledEventId ? (
+        <Link href={scheduleLink(poll.scheduledEventId)}
+          className="flex items-center justify-center gap-1.5 rounded-xl border border-teal-200 bg-white px-3 py-2.5 font-bold text-teal-800">
+          <CalendarDays size={15} />등록된 일정 보기
+        </Link>
+      ) : canRegister && (
+        <button type="button" disabled={disabled || !selected || !!registering}
+          onClick={() => selected && setRegistering(selected)}
+          className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-800 px-3 py-2.5 font-bold text-white disabled:opacity-50">
+          <CalendarDays size={16} />여행 일정 등록
+        </button>
+      )}
+      {canRegister && registering && (
+        <div className="contents">
+          <EventDialog key={registering.id}
+            command={{ action: 'create_from_poll', pollId: poll.id, optionId: registering.id, place: registering.text }}
+            onClose={() => setRegistering(null)}
+            onRefresh={() => { setRegistering(null); onRefresh(); }}
+            onSaved={(_, eventId) => { setRegistering(null); onSaved(eventId); }} />
+        </div>
+      )}
+    </section>
+  );
+}
 
 export default function PollsPage() {
   return <Suspense fallback={<p>투표를 불러오는 중…</p>}><Polls /></Suspense>;
@@ -43,12 +119,14 @@ function Polls() {
   const [busy, setBusy] = useState(false);
   const reading = useRef<AbortController | null>(null);
   const writing = useRef(false);
+  const scheduleChannel = useRef<BroadcastChannel | null>(null);
   const [newOptionInputs, setNewOptionInputs] = useState<Record<string, string>>({});
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [title, setTitle] = useState('');
   const [closesAt, setClosesAt] = useState('');
   const [allowMultiple, setAllowMultiple] = useState(false);
   const [allowAddOption, setAllowAddOption] = useState(true);
+  const [isTravel, setIsTravel] = useState(false);
   const [options, setOptions] = useState<string[]>(['', '']);
 
   const fetchPolls = useCallback(async () => {
@@ -81,14 +159,32 @@ function Polls() {
       if (!document.hidden && !writing.current && !reading.current) void fetchPolls();
     };
     document.addEventListener('visibilitychange', refresh);
+    if (typeof BroadcastChannel !== 'undefined') {
+      scheduleChannel.current = new BroadcastChannel('moim-schedule');
+      scheduleChannel.current.onmessage = refresh;
+    }
     const timer = window.setInterval(refresh, 8000);
     return () => {
+      scheduleChannel.current?.close();
+      scheduleChannel.current = null;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
       reading.current?.abort();
       reading.current = null;
     };
   }, [fetchPolls]);
+
+  function handleScheduled(pollId: string, eventId?: string) {
+    if (eventId) {
+      reading.current?.abort();
+      reading.current = null;
+      setPolls(prev => prev.map(p => p.id === pollId ? { ...p, scheduledEventId: eventId } : p));
+    } else {
+      void fetchPolls();
+    }
+    scheduleChannel.current?.postMessage('changed');
+    if (eventId) router.push(scheduleLink(eventId));
+  }
 
   // A shared link or a new destination poll should land directly on the right card.
   // Don't scroll again on every live refresh.
@@ -162,7 +258,7 @@ function Polls() {
     }
 
     const data = await save({
-      action: 'create_poll', title, options: validOptions, allowMultiple, allowAddOption,
+      action: 'create_poll', title, options: validOptions, allowMultiple, allowAddOption, isTravel,
       closesAt: closesAt ? new Date(closesAt).toISOString() : null,
     });
     if (data) {
@@ -171,6 +267,7 @@ function Polls() {
       setClosesAt('');
       setAllowMultiple(false);
       setAllowAddOption(true);
+      setIsTravel(false);
       setOptions(['', '']);
       router.replace('/polls?pollId=' + encodeURIComponent(data.poll.id), { scroll: false });
     }
@@ -254,6 +351,9 @@ function Polls() {
                     >
                       {poll.isClosed ? '마감됨' : '진행중'}
                     </span>
+                    {poll.isTravel && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800">여행지 투표</span>
+                    )}
                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
                       {poll.allowMultiple ? '복수 선택 가능' : '단일 선택'}
                     </span>
@@ -296,6 +396,7 @@ function Polls() {
                   className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-950">
                   <p className="font-bold">‘{poll.title}’ 투표를 삭제할까요?</p>
                   <p>선택지와 모든 투표 기록이 함께 삭제되며 복구할 수 없습니다.</p>
+                  {poll.scheduledEventId && <p>이 투표로 등록한 여행 일정은 유지됩니다.</p>}
                   <div className="flex justify-end gap-2">
                     <button type="button" disabled={busy} onClick={() => setDeleting(null)}
                       className="px-3 py-2 rounded-lg font-bold bg-white text-slate-700">취소</button>
@@ -305,6 +406,11 @@ function Polls() {
                     </button>
                   </div>
                 </div>
+              )}
+
+              {poll.isTravel && poll.isClosed && (
+                <TravelResult key={poll.scheduledEventId ?? poll.id} poll={poll} disabled={busy || deleting === poll.id}
+                  onSaved={eventId => handleScheduled(poll.id, eventId)} onRefresh={fetchPolls} />
               )}
 
               {/* 선택지 & 실시간 퍼센트 바 차트 */}
@@ -433,13 +539,23 @@ function Polls() {
 
             <form onSubmit={handleCreatePoll} className="space-y-3 text-xs">
               <fieldset disabled={busy} className="space-y-3 min-w-0">
+                <div className="rounded-xl bg-teal-50 px-3 py-2.5">
+                  <label className="flex items-center gap-2 cursor-pointer font-bold text-teal-900">
+                    <input type="checkbox" checked={isTravel} onChange={e => setIsTravel(e.target.checked)}
+                      className="accent-teal-700" />
+                    여행지 투표
+                  </label>
+                  <p className="mt-1 pl-5 text-[11px] leading-4 text-teal-800">
+                    마감 후 총무가 최다 득표 여행지를 일정에 등록할 수 있어요.
+                  </p>
+                </div>
                 <div>
                   <label htmlFor="poll-title" className="block font-bold text-slate-600 mb-1">투표 질문 제목</label>
                   <input
                     id="poll-title" type="text"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    placeholder="예: 연말 모임 날짜 언제가 좋을까요?"
+                    placeholder={isTravel ? '다음 여행지는 어디로 갈까요?' : '연말 모임 날짜는 언제가 좋을까요?'}
                     className="w-full px-3 py-2.5 rounded-xl border border-slate-200"
                     required
                   />
@@ -456,7 +572,7 @@ function Polls() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="block font-bold text-slate-600">선택지 목록</label>
+                  <p className="block font-bold text-slate-600">{isTravel ? '여행지 후보' : '선택지 목록'}</p>
                   {options.map((opt, idx) => (
                     <div key={idx} className="flex gap-1.5">
                       <input
@@ -467,7 +583,7 @@ function Polls() {
                           copy[idx] = e.target.value;
                           setOptions(copy);
                         }}
-                        placeholder={`선택지 ${idx + 1}`}
+                        placeholder={`${isTravel ? '여행지' : '선택지'} ${idx + 1}`}
                         className="min-w-0 flex-1 px-3 py-2 rounded-xl border border-slate-200"
                         required={idx < 2}
                       />

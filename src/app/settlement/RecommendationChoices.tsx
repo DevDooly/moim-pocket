@@ -55,7 +55,7 @@ export function RecommendationChoices({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'create_poll', title: title.trim(), options, allowMultiple, allowAddOption,
+          action: 'create_poll', isTravel: true, title: title.trim(), options, allowMultiple, allowAddOption,
         }),
       });
       const result = await response.json();

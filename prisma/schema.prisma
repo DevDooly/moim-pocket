@@ -79,6 +79,7 @@ model DuesRecord {
 
 model Event {
   settlement TripSettlement?
+  sourcePoll PollSchedule?
   id           String        @id @default(cuid())
   title        String
   description  String?
@@ -105,6 +106,7 @@ model EventRsvp {
 
 model Poll {
   id             String       @id @default(cuid())
+  schedule       PollSchedule?
   title          String
   allowMultiple  Boolean      @default(false)
   allowAddOption Boolean      @default(true)
@@ -112,6 +114,16 @@ model Poll {
   closesAt       DateTime?
   options        PollOption[]
   createdAt      DateTime     @default(now())
+}
+
+// Kept separate so legacy polls and existing event records need no rewrite.
+// Removing a poll never removes its trip. Deleting the event allows a new booking.
+model PollSchedule {
+  pollId   String  @id
+  poll     Poll    @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  isTravel Boolean
+  eventId  String? @unique
+  event    Event?  @relation(fields: [eventId], references: [id], onDelete: SetNull)
 }
 
 model PollOption {

@@ -135,6 +135,12 @@ const spots: Record<string, string> = {
   서귀포: '정방폭포',
 };
 export const regions = Object.keys(centres).sort((a, b) => a.localeCompare(b, 'ko'));
+
+// Recommendation polls used the full label before a poll type was stored.
+const recommendedPlaces = new Map(Object.entries(spots).map(([city, spot]) => [city + ' ' + spot, { city, spot }]));
+export function recommendedPlace(text: string) {
+  return recommendedPlaces.get(text.trim().replace(/\s+/g, ' '));
+}
 export function region(address: string) {
   const text = address.trim().replace(/^\(\d{5}\)\s*/, '');
   if (/^경기(?:도)?\s*광주/.test(text)) return '경기 광주';

@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import { HomeAddress } from '@/components/HomeAddress';
+import { searchPollDestination } from '@/lib/poll-destination';
 import { eventDestination } from '@/lib/trip';
 
 export type ScheduleEvent = {
@@ -21,7 +22,59 @@ export type ScheduleEvent = {
 
 export type EventAction =
   | { action: 'create_event'; event?: never }
+  | { action: 'create_from_poll'; event?: never; pollId: string; optionId: string; place: string }
   | { action: 'update_event' | 'delete_event'; event: ScheduleEvent };
+
+type AddressDetails = {
+  address: string;
+  loading?: boolean;
+  message?: string;
+  candidates?: { address: string; building: string }[];
+};
+
+function useEventAddress(initial: string, pollPlace?: string) {
+  const [details, setDetails] = useState<AddressDetails>({ address: initial, loading: !!pollPlace });
+  const request = useRef<AbortController | null>(null);
+
+  function changeAddress(address: string, label?: string) {
+    request.current?.abort();
+    request.current = null;
+    setDetails({ address, message: label ? `카카오맵에서 ${label} 주소를 선택했어요.` : undefined });
+  }
+
+  const lookup = useCallback(async () => {
+    if (!pollPlace) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setDetails({ address: '', loading: true, message: '카카오맵에서 여행지 주소를 찾고 있어요…' });
+    const timer = window.setTimeout(() => controller.abort(), 12000);
+    try {
+      const { address, candidates, label } = await searchPollDestination(pollPlace, controller.signal);
+      if (request.current !== controller) return;
+      const message = address ? `카카오맵에서 ${label || pollPlace} 주소를 채웠어요. 도착 지점을 확인해 주세요.`
+        : candidates.length ? '도착할 장소를 골라 주세요.'
+        : '일치하는 주소가 없어요. 다시 검색하거나 직접 입력해 주세요.';
+      setDetails({ address, candidates: address ? [] : candidates, message });
+    } catch {
+      if (request.current === controller)
+        setDetails({ address: '', message: '주소를 불러오지 못했어요. 다시 조회하거나 직접 입력해 주세요.' });
+    } finally {
+      window.clearTimeout(timer);
+      if (request.current === controller) request.current = null;
+    }
+  }, [pollPlace]);
+
+  useEffect(() => {
+    void lookup();
+    return () => {
+      request.current?.abort();
+      request.current = null;
+    };
+  }, [lookup]);
+
+  return { ...details, changeAddress, lookup };
+}
 
 function localTime(value?: string | null) {
   if (!value) return '';
@@ -38,18 +91,21 @@ function toISO(value: string, original?: string | null) {
 export function EventDialog({ command, onClose, onSaved, onRefresh }: {
   command: EventAction;
   onClose: () => void;
-  onSaved: (start?: Date) => void;
+  onSaved: (start?: Date, eventId?: string) => void;
   onRefresh: () => void;
 }) {
   const { action, event } = command;
+  const poll = action === 'create_from_poll' ? command : undefined;
   const deleting = action === 'delete_event';
-  const heading = deleting ? '일정 삭제' : event ? '일정 수정' : '새 모임 일정 등록';
+  const heading = deleting ? '일정 삭제' : event ? '일정 수정' : poll ? '투표 결과로 일정 등록' : '새 모임 일정 등록';
   const dialog = useRef<HTMLDialogElement>(null);
-  const [title, setTitle] = useState(event?.title ?? '');
+  const [title, setTitle] = useState(event?.title ?? poll?.place ?? '');
   const [startAt, setStartAt] = useState(localTime(event?.startAt));
   const [endAt, setEndAt] = useState(localTime(event?.endAt));
-  const [location, setLocation] = useState(event?.location ?? '');
-  const [address, setAddress] = useState(event?.address ?? '');
+  const [place, setPlace] = useState(event?.location ?? '');
+  const location = poll?.place ?? place;
+  const { address, loading, message, candidates, changeAddress, lookup } =
+    useEventAddress(event?.address ?? '', poll?.place);
   const [description, setDescription] = useState(event?.description ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -65,7 +121,7 @@ export function EventDialog({ command, onClose, onSaved, onRefresh }: {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (saving || conflict) return;
+    if (saving || conflict || loading) return;
     if (event && !event.revision) {
       setConflict(true);
       setError('최신 일정을 불러온 뒤 다시 시도해 주세요.');
@@ -82,6 +138,7 @@ export function EventDialog({ command, onClose, onSaved, onRefresh }: {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               action, ...target, title, location, address: address.trim() || null, description,
+              ...(poll && { pollId: poll.pollId, optionId: poll.optionId }),
               startAt: toISO(startAt, event?.startAt),
               endAt: toISO(endAt, event?.endAt),
             }),
@@ -92,7 +149,7 @@ export function EventDialog({ command, onClose, onSaved, onRefresh }: {
         setError(result?.error || (deleting ? '일정을 삭제하지 못했습니다.' : '일정을 저장하지 못했습니다.'));
         return;
       }
-      onSaved(deleting ? undefined : new Date(startAt));
+      onSaved(deleting ? undefined : new Date(startAt), result.event?.id);
     } catch {
       setError('처리 결과를 확인할 수 없습니다. 연결을 확인하고 목록을 새로고침해 주세요.');
     } finally {
@@ -174,19 +231,42 @@ export function EventDialog({ command, onClose, onSaved, onRefresh }: {
 
             <div>
               <label htmlFor="event-location" className="block font-bold text-slate-600 mb-1">
-                여행지 (선택)
+                {poll ? '여행지 (최다 득표)' : '여행지 (선택)'}
               </label>
               <input
                 id="event-location"
                 type="text"
                 value={location}
-                onChange={(e) => setLocation(e.target.value)}
+                readOnly={!!poll}
+                onChange={(e) => setPlace(e.target.value)}
                 placeholder="장소 이름 또는 네이버·카카오 지도 링크"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 read-only:bg-slate-50"
               />
             </div>
 
-            <HomeAddress value={address} onChange={setAddress} purpose="destination" place={location} />
+            <HomeAddress value={address} onChange={changeAddress} purpose="destination" place={location}
+              onEdit={poll ? () => changeAddress(address) : undefined} />
+            {poll && (
+              <div className="space-y-2 text-xs leading-5 text-slate-600">
+                {message && <p role="status" className="font-medium text-blue-800">{message}</p>}
+                {candidates?.map(candidate => (
+                  <button key={candidate.address} type="button"
+                    onClick={() => changeAddress(candidate.address, candidate.building || poll.place)}
+                    className="block w-full rounded-xl border border-slate-200 px-3 py-2 text-left hover:bg-amber-50">
+                    {candidate.building && <span className="block font-bold text-slate-900">{candidate.building}</span>}
+                    {candidate.address}
+                  </button>
+                ))}
+                {!loading && !address.trim() && (
+                  <>
+                    <p>주소를 비워두면 여행지명만 등록됩니다. 주소는 나중에 일정에서 수정할 수 있어요.</p>
+                    <button type="button" onClick={lookup} className="rounded-lg bg-blue-50 px-3 py-2 font-bold text-blue-700">
+                      주소 다시 조회
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
             {changedDestination && (
               <p role="status" className="rounded-xl bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-950">
                 {event.hasPayments ? (
@@ -217,7 +297,7 @@ export function EventDialog({ command, onClose, onSaved, onRefresh }: {
           </>}
 
           {error && <p role="alert" className="text-sm font-medium text-rose-700">{error}</p>}
-          {conflict && <p className="text-xs text-slate-600">목록을 새로고침한 후 최신 일정을 확인해 주세요.</p>}
+          {conflict && <p className="text-xs text-slate-600">목록을 새로고침한 후 {poll ? '투표 결과를' : '최신 일정을'} 확인해 주세요.</p>}
           <div className="flex gap-2 pt-2">
             <button type="button" onClick={onClose}
               className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold">
@@ -229,10 +309,10 @@ export function EventDialog({ command, onClose, onSaved, onRefresh }: {
                 목록 새로고침
               </button>
             ) : (
-              <button type="submit"
-                className={'flex-1 py-2.5 rounded-xl font-extrabold ' +
+              <button type="submit" disabled={loading}
+                className={'flex-1 py-2.5 rounded-xl font-extrabold disabled:opacity-60 ' +
                   (deleting ? 'bg-rose-600 text-white' : 'bg-slate-900 text-[#FEE500]')}>
-                {deleting ? (saving ? '삭제 중…' : '영구 삭제')
+                {loading ? '주소 조회 중…' : deleting ? (saving ? '삭제 중…' : '영구 삭제')
                   : saving ? '저장 중…' : event ? '수정 저장' : '등록하기'}
               </button>
             )}
