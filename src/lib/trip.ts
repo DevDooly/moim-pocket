@@ -1,0 +1,151 @@
+import { z } from 'zod';
+
+export const fuels = ['보통휘발유', '경유', '전기'] as const;
+export const modes = ['미정', '자차', '동승', '기차', '버스', '비행기', '렌터카', '기타'] as const;
+export const tiers = ['30 미만', '30~50', '50~100', '100~200', '200 이상'];
+export const oilUrl = 'https://www.opinet.co.kr/user/dopttot/doptTotSelect.do';
+export const evUrl = 'https://www.korea.kr/multi/visualNewsView.do?newsId=148967839';
+export type Rates = { oil: number[]; date: string; electric: number[]; online: boolean };
+
+const id = z.string().min(1).max(100);
+const short = z.string().trim().max(80);
+export const profile = z.object({
+  memberId: id,
+  address: z.string().trim().max(250),
+  region: short,
+  phone: z
+    .string()
+    .trim()
+    .regex(/^(?:[0-9+() -]{8,24})?$/),
+  bank: short,
+  account: z
+    .string()
+    .trim()
+    .regex(/^(?:[0-9 -]{6,32})?$/),
+  holder: short,
+  version: z.number().int().nonnegative(),
+});
+export type Profile = z.infer<typeof profile>;
+export const tripSchema = z.object({
+  destination: short,
+  mode: z.enum(['fund', 'split']),
+  riders: z
+    .array(
+      z.object({
+        memberId: id,
+        mode: z.enum(modes),
+        model: short,
+        fuel: z.enum(fuels),
+        km: z.number().min(0).max(50000),
+        efficiency: z.number().min(0).max(100),
+        tier: z.number().int().min(0).max(4),
+        rate: z.number().min(0).max(9999),
+        source: short,
+        note: short,
+      }),
+    )
+    .max(500),
+  costs: z
+    .array(
+      z.object({
+        memberId: id,
+        label: short.min(1),
+        amount: z.number().int().positive().max(999999999),
+        checked: z.boolean(),
+      }),
+    )
+    .max(1000),
+  locked: z.boolean(),
+  paid: z.array(z.string().max(210)).max(500),
+});
+export type Trip = z.infer<typeof tripSchema>;
+export type Rider = Trip['riders'][number];
+export type TravelEvent = {
+  id: string;
+  title: string;
+  startAt: string;
+  location: string | null;
+  rsvps: { memberId: string }[];
+  transactions: { description: string; amount: number }[];
+  settlement: { data: Trip; version: number } | null;
+};
+export type Person = { id: string; name: string; isActive: boolean; contact: Profile | null };
+
+export function rider(memberId: string): Rider {
+  return {
+    memberId,
+    mode: '미정',
+    model: '',
+    fuel: '보통휘발유',
+    km: 0,
+    efficiency: 0,
+    tier: 2,
+    rate: 0,
+    source: '',
+    note: '',
+  };
+}
+
+export function drive(r: Rider) {
+  return r.mode === '자차' && r.efficiency > 0 ? Math.round((r.km * r.rate) / r.efficiency) : 0;
+}
+
+export function summarize(t: Trip) {
+  const rows = t.riders.map((r) => {
+    const personal = t.costs
+      .filter((c) => c.checked && c.memberId === r.memberId)
+      .reduce((a, c) => a + c.amount, 0);
+    return { id: r.memberId, travel: drive(r), personal, amount: personal + drive(r), share: 0 };
+  });
+  const total = rows.reduce((a, b) => a + b.amount, 0);
+  const transfers: { key: string; from: string; to: string; amount: number }[] = [];
+  const add = (from: string, to: string, amount: number) =>
+    transfers.push({ key: from + '>' + to, from, to, amount });
+  if (t.mode === 'fund') {
+    for (const r of rows) if (r.amount) add('', r.id, r.amount);
+  } else {
+    // Assign whole-won remainders in the saved participant order.
+    const balances = rows.map((r, i) => {
+      r.share = Math.floor(total / rows.length) + Number(i < total % rows.length);
+      return { id: r.id, net: r.amount - r.share };
+    });
+    const owed = balances.filter((b) => b.net > 0);
+    let i = 0;
+    for (const debtor of balances)
+      while (debtor.net < 0) {
+        const creditor = owed[i];
+        const amount = Math.min(-debtor.net, creditor.net);
+        add(debtor.id, creditor.id, amount);
+        debtor.net += amount;
+        creditor.net -= amount;
+        if (!creditor.net) i++;
+      }
+  }
+  return { rows, total, transfers };
+}
+
+export function problem(t: Trip) {
+  const ids = new Set(t.riders.map((r) => r.memberId));
+  if (ids.size !== t.riders.length || t.costs.some((c) => !ids.has(c.memberId)))
+    return '참석자와 결제자를 확인하세요.';
+  if (t.riders.some((r) => r.mode === '자차' && r.efficiency > 0 && r.efficiency < 0.1))
+    return '효율은 0.1 이상이어야 합니다.';
+  if (t.locked) {
+    if (!ids.size || t.riders.some((r) => r.mode === '미정')) return '참석자별 이동수단을 선택하세요.';
+    if (
+      t.riders.some(
+        (r) => r.mode === '자차' && (!r.model.trim() || !r.km || !r.rate || r.efficiency < 0.1),
+      )
+    )
+      return '자차의 차종, 거리, 복합연비와 단가를 확인하세요.';
+    if (t.costs.some((c) => !c.checked)) return '미확인 사비를 검토하고 체크하거나 삭제하세요.';
+  }
+  const keys = new Set(summarize(t).transfers.map((x) => x.key));
+  if (
+    new Set(t.paid).size !== t.paid.length ||
+    t.paid.some((k) => !keys.has(k)) ||
+    (!t.locked && t.paid.length)
+  )
+    return '송금 내역을 확인하세요.';
+  return '';
+}

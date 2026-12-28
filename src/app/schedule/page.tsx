@@ -91,7 +91,8 @@ export default function SchedulePage() {
 
   const handleDeleteEvent = async (id: string) => {
     if (!confirm('이 일정을 삭제하시겠습니까?')) return;
-    await fetch(`/api/schedule?id=${id}`, { method: 'DELETE' });
+    const response = await fetch(`/api/schedule?id=${id}`, { method: 'DELETE' });
+    if (!response.ok) return alert((await response.json()).error || '삭제하지 못했습니다.');
     fetchSchedule();
   };
 
@@ -266,6 +267,7 @@ export default function SchedulePage() {
                     })}
                   </span>
                   <h3 className="font-extrabold text-base text-slate-900">{ev.title}</h3>
+                  <a href={`/settlement?event=${ev.id}`} className="text-sm font-bold text-blue-700">교통비 · 사비 정산 →</a>
                 </div>
                 {isAdmin && (
                   <button

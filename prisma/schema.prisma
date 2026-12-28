@@ -8,6 +8,7 @@ datasource db {
 }
 
 model Member {
+  contact MemberContact?
   id           String        @id @default(cuid())
   name         String
   role         String        @default("MEMBER") // "ADMIN" | "MEMBER"
@@ -66,6 +67,7 @@ model DuesRecord {
 }
 
 model Event {
+  settlement TripSettlement?
   id           String        @id @default(cuid())
   title        String
   description  String?
@@ -159,4 +161,25 @@ model Comment {
   authorId  String
   author    Member   @relation(fields: [authorId], references: [id])
   createdAt DateTime @default(now())
+}
+
+// Kept separate so public Member and Event queries never include private fields.
+model MemberContact {
+  memberId String @id
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  address String
+  phone String
+  bank String
+  account String
+  holder String
+  region String
+  version Int @default(1)
+}
+
+model TripSettlement {
+  eventId String @id
+  event Event @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  data Json
+  version Int @default(1)
+  updatedAt DateTime @updatedAt
 }

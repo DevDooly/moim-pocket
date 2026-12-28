@@ -1,0 +1,132 @@
+.trips {
+  color: #182635;
+  font-size: 14px;
+  line-height: 1.55;
+  padding-bottom: 70px;
+}
+.trips .panel {
+  background: white;
+  border: 1px solid #e1e6eb;
+  border-radius: 20px;
+  padding: clamp(14px, 2vw, 24px);
+  min-width: 0;
+}
+.trips h2 {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.trips h2 svg {
+  color: #127268;
+  width: 20px;
+}
+.trips p,
+.trips small {
+  color: #617082;
+  font-size: 12px;
+}
+.trips a {
+  color: #086c69;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.trips :is(input:not([type='checkbox']), select) {
+  display: block;
+  background: #fff;
+  color: #192b3c;
+  border: 1px solid #d5dee5;
+  border-radius: 10px;
+  padding: 9px;
+  width: 100%;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+.trips input[type='checkbox'] {
+  accent-color: #106860;
+  width: 17px;
+  height: 17px;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.trips label {
+  font-size: 12px;
+  color: #405365;
+  font-weight: 700;
+  min-width: 0;
+  display: block;
+}
+.trips label :is(input:not([type='checkbox']), select) {
+  margin-top: 4px;
+}
+.trips button {
+  background: #edf2f5;
+  color: #294251;
+  font-weight: 750;
+  font-size: 13px;
+  border-radius: 11px;
+  padding: 9px 13px;
+}
+.trips button:hover {
+  filter: brightness(0.96);
+}
+.trips button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.trips button.primary {
+  background: #ffe332;
+  color: #192637;
+}
+.trips button.dark {
+  background: #143443;
+  color: white;
+}
+.trips button.remove {
+  color: #ac3d3d;
+  background: #fff1f1;
+}
+.trips :is(input, select):focus-visible {
+  outline: 2px solid #26958b;
+}
+.trips .trip-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 12px;
+}
+.trips .trip-line {
+  border-top: 1px solid #e8edf1;
+  padding: 14px 0;
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+}
+.trips .amount {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+.trips .badge {
+  border-radius: 8px;
+  background: #e1f6ee;
+  padding: 4px 9px;
+  color: #126054;
+  font-size: 12px;
+  font-weight: 700;
+}
+.trips fieldset {
+  min-width: 0;
+}
+.trips fieldset:disabled button {
+  display: none;
+}
+.trips fieldset:disabled :is(input, select) {
+  opacity: 1;
+  background: #f6f8fa;
+  color: #344455;
+}

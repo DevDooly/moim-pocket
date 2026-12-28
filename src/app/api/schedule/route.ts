@@ -1,3 +1,4 @@
+import { forbidden, isAdmin } from '@/lib/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 
@@ -80,6 +81,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  if (!isAdmin(req)) return forbidden();
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
@@ -87,6 +89,9 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: '일정 ID가 필요합니다.' }, { status: 400 });
     }
 
+    if (await prisma.tripSettlement.findUnique({ where: { eventId: id } })) {
+      return NextResponse.json({ error: '정산 기록이 있는 일정은 삭제할 수 없습니다.' }, { status: 409 });
+    }
     await prisma.event.delete({ where: { id } });
     return NextResponse.json({ ok: true });
   } catch (error) {

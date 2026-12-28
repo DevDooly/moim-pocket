@@ -1,0 +1,108 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { Prisma } from '@prisma/client';
+import { isAdmin, forbidden } from '@/lib/admin';
+import { prisma } from '@/lib/prisma';
+import { profile, tripSchema, problem } from '@/lib/trip';
+
+const response = (body: unknown, status = 200) =>
+  NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
+const conflict = () => response({ error: '다른 화면에서 변경되었습니다. 새로고침 후 확인하세요.' }, 409);
+
+export async function GET(req: NextRequest) {
+  if (!isAdmin(req)) return forbidden();
+  const [people, events] = await Promise.all([
+    prisma.member.findMany({
+      select: { id: true, name: true, isActive: true, contact: true },
+      orderBy: { joinedAt: 'asc' },
+    }),
+    prisma.event.findMany({
+      orderBy: { startAt: 'desc' },
+      select: {
+        id: true,
+        title: true,
+        startAt: true,
+        location: true,
+        rsvps: { where: { status: 'ATTEND' }, select: { memberId: true } },
+        transactions: { where: { type: 'EXPENSE' }, select: { amount: true, description: true } },
+        settlement: { select: { data: true, version: true } },
+      },
+    }),
+  ]);
+  return response({ people, events });
+}
+
+const revision = { eventId: z.string().min(1), version: z.number().int().nonnegative() };
+const command = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('contact'), contact: profile }),
+  z.object({ action: z.literal('save'), ...revision, trip: tripSchema }),
+  z.object({ action: z.literal('payment'), ...revision, key: z.string(), paid: z.boolean() }),
+  z.object({ action: z.literal('reopen'), ...revision }),
+]);
+
+export async function POST(req: NextRequest) {
+  if (!isAdmin(req)) return forbidden();
+  const parsed = command.safeParse(await req.json().catch(() => null));
+  if (!parsed.success)
+    return response(
+      { error: '입력 값을 확인하세요. 전화번호와 계좌번호는 숫자, 공백, 하이픈을 사용하세요.' },
+      400,
+    );
+  const cmd = parsed.data;
+  try {
+    if (cmd.action === 'contact') {
+      const { memberId, version, ...fields } = cmd.contact;
+      if (!version) await prisma.memberContact.create({ data: { memberId, ...fields } });
+      else {
+        const result = await prisma.memberContact.updateMany({
+          where: { memberId, version },
+          data: { ...fields, version: { increment: 1 } },
+        });
+        if (!result.count) return conflict();
+      }
+      return response({ contact: { ...cmd.contact, version: version + 1 } });
+    }
+    const { eventId, version } = cmd;
+    const old = await prisma.tripSettlement.findUnique({ where: { eventId } });
+    if ((old?.version ?? 0) !== version) return conflict();
+    const saved = old ? tripSchema.parse(old.data) : null;
+    let data;
+    if (cmd.action === 'save') {
+      if (saved?.locked || cmd.trip.paid.length) return conflict();
+      data = cmd.trip;
+      const count = await prisma.member.count({
+        where: { id: { in: data.riders.map((r) => r.memberId) } },
+      });
+      if (count !== data.riders.length) return response({ error: '참석자 목록을 확인하세요.' }, 400);
+    } else {
+      if (!saved?.locked) return conflict();
+      data = saved;
+      if (cmd.action === 'payment') {
+        data.paid = data.paid.filter((k) => k !== cmd.key);
+        if (cmd.paid) data.paid.push(cmd.key);
+      } else {
+        if (data.paid.length)
+          return response(
+            { error: '이미 송금한 내역을 확인하세요. 완료 표시가 있으면 수정할 수 없습니다.' },
+            409,
+          );
+        data.locked = false;
+      }
+    }
+    const error = problem(data);
+    if (error) return response({ error }, 400);
+    if (!version) await prisma.tripSettlement.create({ data: { eventId, data } });
+    else {
+      const result = await prisma.tripSettlement.updateMany({
+        where: { eventId, version },
+        data: { data, version: { increment: 1 } },
+      });
+      if (!result.count) return conflict();
+    }
+    return response({ settlement: { data, version: version + 1 } });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2003'].includes(error.code))
+      return conflict();
+    return response({ error: '저장하지 못했습니다. 입력 내용을 다시 확인하세요.' }, 500);
+  }
+}

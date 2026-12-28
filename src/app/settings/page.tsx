@@ -233,6 +233,7 @@ export default function SettingsPage() {
       <section className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs space-y-3">
         <div>
           <h3 className="font-extrabold text-sm text-slate-900">멤버 관리</h3>
+          <a className="text-sm font-bold text-blue-700" href="/settlement?tab=contacts">주소 · 연락처 · 정산 계좌 관리 →</a>
           <p className="text-[11px] text-slate-400">
             탈퇴/휴면 처리 시에도 기존 장부 기록 보존을 위해 Soft Delete(비활성화)로 안전하게 유지됩니다
           </p>

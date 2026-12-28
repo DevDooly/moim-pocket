@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   Home,
+  Calculator,
   Wallet,
   CalendarCheck,
   Image as ImageIcon,
@@ -209,6 +210,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       icon: Wallet,
       active: pathname.startsWith('/ledger'),
     },
+    { href: '/settlement', label: '여행 정산', desc: '여행지 추천 · 교통비 · 사비 · 송금', icon: Calculator, active: pathname === '/settlement' },
     {
       href: '/schedule',
       label: '일정/투표',
@@ -223,7 +225,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     },
     {
       href: '/board',
-      label: '게시판/더보기',
+      label: '더보기',
       icon: MessageSquareText,
       active: pathname.startsWith('/board') || pathname.startsWith('/settings'),
     },
@@ -245,9 +247,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       icon: Wallet,
       active: pathname.startsWith('/ledger'),
     },
+    { href: '/settlement', label: '여행 정산', desc: '여행지 추천 · 교통비 · 사비 · 송금', icon: Calculator, active: pathname === '/settlement' },
     {
       href: '/schedule',
-      label: '일정표 & 모임 정산',
+      label: '모임 일정표',
       desc: '캘린더 · 참석 투표 · N분의1 정산',
       icon: CalendarCheck,
       active: pathname.startsWith('/schedule'),
@@ -495,7 +498,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* 모바일 전용 하단 고정 탭 바 (lg 미만에서만 표시) */}
         <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 px-2 py-1.5">
-          <div className="max-w-xl mx-auto grid grid-cols-5 gap-1">
+          <div className="max-w-xl mx-auto grid grid-cols-6 gap-0">
             {mobileNavItems.map((item) => {
               const Icon = item.icon;
               return (
