@@ -3,6 +3,9 @@
 import { useState } from 'react';
 import { Landmark, LockKeyhole } from 'lucide-react';
 import { region, regions } from '@/lib/places';
+import { BankSelect } from './BankSelect';
+import { HomeAddress } from './HomeAddress';
+import { VehicleSelect } from './VehicleSelect';
 
 export const inputClass = 'block mt-1.5 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-base font-medium text-slate-900 placeholder:text-sm placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-800 disabled:opacity-60';
 export const submitClass = 'inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-extrabold text-[#FEE500] transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60';
@@ -10,6 +13,7 @@ const labelClass = 'block min-w-0 text-sm font-semibold text-slate-700';
 
 export type PrivateContact = {
   realName: string;
+  vehicle: string;
   phone: string;
   address: string;
   region: string;
@@ -53,7 +57,7 @@ export function readProfile(data: FormData) {
   if (account && !/^[0-9 -]{6,32}$/.test(account)) {
     throw new ProfileError('계좌번호는 숫자, 공백, 하이픈으로 6~32자까지 입력할 수 있어요.');
   }
-  return { nickname, realName, phone, address: get('address'), region: get('region'), bank: get('bank'), account, holder: get('holder') };
+  return { nickname, realName, phone, address: get('address'), region: get('region'), vehicle: get('vehicle'), bank: get('bank'), account, holder: get('holder') };
 }
 
 export function readNewPin(data: FormData) {
@@ -115,14 +119,7 @@ export function ProfileFields({ nickname, contact }: { nickname?: string; contac
             <input name="phone" type="tel" maxLength={24} className={inputClass} defaultValue={contact?.phone} placeholder="010-0000-0000" />
           </label>
         </div>
-        <div>
-          <label className={labelClass}>
-            집 주소
-            <input name="address" maxLength={250} className={inputClass} value={address}
-              onChange={e => { setAddress(e.target.value); setArea(''); }} placeholder="도로명과 건물번호 또는 지번" />
-          </label>
-          <p className="mt-1.5 text-xs leading-5 text-slate-500">주행거리 조회 시 카카오 지도에 주소를 전송해요. 동·호수는 생략해도 돼요.</p>
-        </div>
+        <HomeAddress value={address} onChange={next => { setAddress(next); setArea(''); }} />
         <label className={labelClass}>
           여행지 추천 출발 지역
           <select name="region" className={inputClass} value={area} onChange={e => setArea(e.target.value)}>
@@ -131,12 +128,13 @@ export function ProfileFields({ nickname, contact }: { nickname?: string; contac
             {regions.map(name => <option key={name}>{name}</option>)}
           </select>
         </label>
+        <VehicleSelect initial={contact?.vehicle} className={inputClass} />
       </section>
       <section className="space-y-3 border-t border-slate-100 pt-4">
         <h3 className="flex items-center gap-2 text-sm font-extrabold"><Landmark className="h-4 w-4" />정산받을 계좌</h3>
         <div className="grid grid-cols-2 gap-3">
           <label className={labelClass}>은행
-            <input name="bank" className={inputClass} maxLength={80} defaultValue={contact?.bank} placeholder="은행명" />
+            <BankSelect initial={contact?.bank} className={inputClass} />
           </label>
           <label className={labelClass}>예금주
             <input name="holder" className={inputClass} maxLength={80} defaultValue={contact?.holder} placeholder="예금주 이름" />

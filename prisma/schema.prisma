@@ -169,6 +169,7 @@ model MemberContact {
   memberId String @id
   member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
   realName String @default("")
+  vehicle String @default("")
   address String
   phone String
   bank String

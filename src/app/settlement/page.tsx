@@ -424,7 +424,7 @@ function Workspace() {
                             ))}
                         </div>
                         <p>
-                          첫 작성 시 참석 응답을 반영합니다. 운전자만 자차를 선택하세요. 휘발유 차량은
+                          운전자만 자차를 선택하세요. 등록한 차종이 있으면 자동으로 채워집니다. 휘발유 차량은
                           고급유 권장 여부와 무관하게 일반유로 계산합니다.
                         </p>
                         {!trip.locked && (
@@ -495,6 +495,7 @@ function Workspace() {
                             name={name(r.memberId)}
                             rates={rates}
                             address={people.find((p) => p.id === r.memberId)?.contact?.address || ''}
+                            vehicle={people.find((p) => p.id === r.memberId)?.contact?.vehicle}
                             destination={trip.destination}
                             configured={configured}
                             locked={trip.locked}

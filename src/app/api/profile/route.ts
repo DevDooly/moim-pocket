@@ -33,7 +33,7 @@ const fail = (error: string, status = 400) => privateJson({ error }, status);
 const retry = () => fail('정보가 변경되었습니다. 다시 불러온 뒤 수정해주세요.', 409);
 const duplicate = () => fail('이미 사용 중인 닉네임입니다.', 409);
 const wrongPin = () => fail('로그인 정보를 확인하거나 총무에게 임시 PIN을 요청해주세요.', 401);
-const empty = { realName: '', phone: '', address: '', region: '', bank: '', account: '', holder: '', version: 0 };
+const empty = { realName: '', phone: '', address: '', region: '', vehicle: '', bank: '', account: '', holder: '', version: 0 };
 
 export async function GET(req: NextRequest) {
   const me = identity(req);

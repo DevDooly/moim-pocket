@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { MapPin, ContactRound } from 'lucide-react';
 import { region, regions, suggest } from '@/lib/places';
 import { Person, TravelEvent, Profile } from '@/lib/trip';
+import { BankSelect } from '@/components/BankSelect';
+import { HomeAddress } from '@/components/HomeAddress';
+import { VehicleSelect } from '@/components/VehicleSelect';
 
 export function Directory({ people, save }: { people: Person[]; save: (p: Profile) => void }) {
   const [id, choose] = useState(people.find((p) => p.isActive)?.id || people[0]?.id);
@@ -49,6 +52,7 @@ export function Directory({ people, save }: { people: Person[]; save: (p: Profil
           save({
             memberId: id,
             realName: val('realName'),
+            vehicle: val('vehicle'),
             address,
             region: override,
             phone: val('phone'),
@@ -65,18 +69,6 @@ export function Directory({ people, save }: { people: Person[]; save: (p: Profil
             <input name="realName" maxLength={40} defaultValue={p.contact?.realName} />
           </label>
           <label>
-            집 주소
-            <input
-              maxLength={250}
-              placeholder="도로명과 건물번호 또는 지번"
-              value={address}
-              onChange={(e) => {
-                setAddress(e.target.value);
-                setOverride('');
-              }}
-            />
-          </label>
-          <label>
             추천 출발지
             <select value={override} onChange={(e) => setOverride(e.target.value)}>
               <option value="">주소 자동 인식 · {region(address) || '미인식'}</option>
@@ -90,10 +82,14 @@ export function Directory({ people, save }: { people: Person[]; save: (p: Profil
             <input name="phone" type="tel" defaultValue={p.contact?.phone} />
           </label>
         </div>
+        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          <HomeAddress value={address} onChange={next => { setAddress(next); setOverride(''); }} />
+          <VehicleSelect initial={p.contact?.vehicle} />
+        </div>
         <div className="trip-fields">
           <label>
             은행
-            <input name="bank" defaultValue={p.contact?.bank} />
+            <BankSelect initial={p.contact?.bank} />
           </label>
           <label>
             계좌번호

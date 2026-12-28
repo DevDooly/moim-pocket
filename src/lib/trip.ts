@@ -31,6 +31,7 @@ export type Road = z.infer<typeof roadSchema>;
 export const profile = z.object({
   memberId: id,
   realName: z.string().trim().max(40).optional(),
+  vehicle: short.optional(),
   address: z.string().trim().max(250),
   region: short,
   phone: z

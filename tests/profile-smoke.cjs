@@ -19,10 +19,11 @@ function fixture(n) {
     nickname: 'test-' + suffix + '-' + n, realName: '비공개이름' + n,
     address: '비공개주소 ' + suffix + n, region: '', phone: '010-0000-200' + n,
     bank: '비공개은행' + n, holder: '비공개예금주' + n, account: '000-000-00000' + n,
+    vehicle: n === 2 ? '' : '비공개차종' + n,
   };
 }
 const first = fixture(1), second = fixture(2), edited = fixture(3);
-const secrets = [first, second, edited].flatMap(({ nickname, region, ...fields }) => Object.values(fields));
+const secrets = [first, second, edited].flatMap(({ nickname, region, ...fields }) => Object.values(fields)).filter(Boolean);
 
 function localOrigin() {
   assert(TEST_COPY === 'yes', 'Refusing to change data without TEST_COPY=yes');
@@ -116,7 +117,7 @@ async function main() {
   checkProfile(await b.get('profile'), second);
   for (const path of ['bootstrap', 'settings', 'ledger', 'board', 'polls', 'schedule', 'gallery']) {
     const shared = await b.get(path);
-    assert(!/"(?:realName|phone|address|holder|account|contact)"\s*:/.test(JSON.stringify(shared)),
+    assert(!/"(?:realName|phone|address|vehicle|holder|account|contact)"\s*:/.test(JSON.stringify(shared)),
       path + ' included contact fields');
   }
   console.log('PASS registration, read/write isolation, shared routes and version conflicts');
