@@ -9,6 +9,7 @@ import {
   Person,
   TravelEvent,
   Rates,
+  applyPendingRates,
   Rider,
   Trip,
   rider,
@@ -102,6 +103,11 @@ function Workspace() {
     setMessage('');
   });
   const routing = routes.count > 0;
+  const pricing = !!trip && !trip.locked && trip.riders.some(r => r.ratePending);
+  // Drivers can be selected before the independent price request completes.
+  useEffect(() => {
+    if (pricing && rates) setTrip(t => t && applyPendingRates(t, rates));
+  }, [pricing, rates]);
   const drivers = trip?.riders.filter((r) => r.mode === '자차' && !deleted.has(r.memberId)) ?? [];
   // Open a changed schedule with fresh routes. Never recalculate while typing
   // an address, while reading recommendations, or against a locked payment.
@@ -271,7 +277,7 @@ function Workspace() {
     });
   }
   function save(locked: boolean) {
-    if (routing) return;
+    if (routing || pricing) return;
     if (trip?.riders.some((r) => r.mode === '자차' && r.waypoints?.some((w) => !w.trim()))) {
       setError('빈 경유지를 입력하거나 삭제하세요.');
       return;
@@ -730,11 +736,11 @@ function Workspace() {
                       ))}
                       {!trip.locked ? (
                         <div className="flex gap-2">
-                          <button disabled={routing || stale} onClick={() => save(false)}>
+                          <button disabled={routing || pricing || stale} onClick={() => save(false)}>
                             임시 저장
                           </button>
                           <button
-                            disabled={routing || stale}
+                            disabled={routing || pricing || stale}
                             className="primary flex-1"
                             onClick={() => save(true)}
                           >

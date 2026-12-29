@@ -86,8 +86,11 @@ export const tripSchema = z.object({
   locked: z.boolean(),
   paid: z.array(z.string().max(210)).max(500),
 });
-export type Trip = z.infer<typeof tripSchema>;
-export type Rider = Trip['riders'][number];
+type SavedTrip = z.infer<typeof tripSchema>;
+// Only an explicit price request in the current draft may consume a late response.
+// This flag is not in tripSchema and never becomes part of a saved settlement.
+export type Rider = SavedTrip['riders'][number] & { ratePending?: boolean };
+export type Trip = Omit<SavedTrip, 'riders'> & { riders: Rider[] };
 export type TravelEvent = {
   id: string;
   title: string;
@@ -167,6 +170,29 @@ export function rider(memberId: string): Rider {
     source: '',
     note: '',
   };
+}
+
+export function fuelPrice(rates: Rates | null, fuel: Rider['fuel'], tier: number) {
+  if (fuel === '수소') return { rate: 0, source: '' };
+  if (!rates) return { rate: 0, source: '', ratePending: true };
+  if (fuel === 'LPG') return { rate: rates.lpg || 0, source: rates.lpg ? '오피넷 ' + rates.lpgDate : '' };
+  const electric = fuel === '전기';
+  const rate = (electric ? rates.electric[tier] : rates.oil[fuels.indexOf(fuel)]) || 0;
+  const source = !rate ? '' : electric
+    ? '공공요금 2026.08 시행' + (rates.online ? '' : ' (저장본)')
+    : '오피넷 ' + rates.date;
+  return { rate, source };
+}
+
+export function applyPendingRates(trip: Trip, rates: Rates): Trip {
+  if (trip.locked || !trip.riders.some(r => r.ratePending)) return trip;
+  const riders = trip.riders.map(r => {
+    if (!r.ratePending) return r;
+    const { ratePending: _, ...row } = r;
+    if (row.source || row.rate) return row;
+    return { ...row, ...fuelPrice(rates, row.fuel, row.tier) };
+  });
+  return { ...trip, riders };
 }
 
 export function drive(r: Rider) {

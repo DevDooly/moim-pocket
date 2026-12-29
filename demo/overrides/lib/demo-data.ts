@@ -1,4 +1,5 @@
 import { getDatabase } from './prisma';
+import { demoVehicles } from './demo-vehicles';
 
 /** Explicitly invoked by demo mode. These records contain synthetic data only. */
 export async function ensureDemoData() {
@@ -33,9 +34,9 @@ export async function ensureDemoData() {
       'INSERT OR IGNORE INTO "Member" ("id", "name", "role", "isActive", "joinedAt") VALUES (?, ?, ?, 1, ?)'
     ).bind(member.id, member.name, member.role, createdAt));
     statements.push(database.prepare(
-      'INSERT OR IGNORE INTO "MemberContact" ("memberId", "realName", "region", "address", "phone", "bank", "account", "holder") ' +
-      "VALUES (?, ?, ?, ?, '', '', '', '')"
-    ).bind(member.id, member.name, '', member.address));
+      'INSERT OR IGNORE INTO "MemberContact" ("memberId", "realName", "region", "address", "phone", "bank", "account", "holder", "vehicle") ' +
+      "VALUES (?, ?, ?, ?, '', '', '', '', ?)"
+    ).bind(member.id, member.name, '', member.address, demoVehicles[member.id]));
     if (member.role === 'MEMBER') {
       statements.push(database.prepare(
         'INSERT OR IGNORE INTO "MemberCredential" ("memberId", "pinHash") VALUES (?, ?)'

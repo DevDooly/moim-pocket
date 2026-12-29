@@ -211,7 +211,7 @@ export function transportChange(
   r: Rider,
   mode: Rider['mode'],
   vehicle: string | undefined,
-  quote: (fuel: Rider['fuel'], tier: number) => Pick<Rider, 'rate' | 'source'>,
+  quote: (fuel: Rider['fuel'], tier: number) => Pick<Rider, 'rate' | 'source' | 'ratePending'>,
 ): Partial<Rider> {
   const model = vehicle?.trim();
   const configured = r.model || r.efficiency || r.rate || r.source || r.fuel !== '보통휘발유';
