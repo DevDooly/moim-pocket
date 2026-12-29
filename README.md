@@ -59,6 +59,12 @@ docker logs -f gyemoim-dashboard
 - **모임 입장 코드 (`GROUP_PIN`)** 는 `.env.local`에서 확인합니다.
 - **총무(관리자) 전환 코드 (`ADMIN_PIN`):** `.env.local` 참조
 
+### Cloudflare 공개 데모
+
+[모임포켓 데모](https://moim-pocket.devdooly.workers.dev/)에서 가상 모임의 여행지 추천, 투표, 일정, 정산을 체험할 수 있습니다. 데모 입장 코드는 `1234`, 모임원 A·B·C의 PIN은 `123456`, 체험 총무 코드는 `9999`입니다. 변경 내용이 모든 방문자에게 공유되므로 가상 정보만 사용하세요.
+
+[데모 빌드와 배포 방법](demo/README.md)을 참고하세요. 운영 화면과 추천 로직은 공통 소스에서 빌드합니다.
+
 ### Cloudflare 운영 주소
 
 `cloudflare/wrangler.jsonc`는 운영 Worker `moim-pocket-live`만 배포합니다. 모의 페이지 `moim-pocket`과 설정을 공유하지 않습니다. 데이터는 미니PC의 기존 앱과 SQLite에 보관합니다.

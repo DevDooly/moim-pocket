@@ -1,0 +1,14 @@
+/app/
+/components/
+/lib/
+/public/
+/prisma/
+/generated/
+/node_modules/
+/dist/
+/.next/
+/.vinext/
+/.wrangler/
+/.dev.vars*
+/.env*
+/*.log
