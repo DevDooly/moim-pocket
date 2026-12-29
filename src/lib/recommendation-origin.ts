@@ -23,7 +23,7 @@ const metro = /^(서울|세종|부산|대구|인천|광주|대전|울산)$/;
 
 // Only forward a numbered road/lot or a city/district prefix. Never send the
 // remainder of a pasted address, building name, unit number, or free-form text.
-function queryFor(address: string) {
+export function queryFor(address: string) {
   const clean = address.trim().replace(/^(?:\(\d{5}\)|\[\d{5}\]|\d{5})\s*/, '')
     .split(/[,，(（\r\n]/, 1)[0].trim().replace(/\s+/g, ' ');
   const province = clean.match(provincePrefix)?.[1] || '';

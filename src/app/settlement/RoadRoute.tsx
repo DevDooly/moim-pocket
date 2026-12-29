@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { ArrowDown, ArrowUp, Plus, Route, X } from 'lucide-react';
 import { MAX_WAYPOINTS, roadKm, type Rider } from '@/lib/trip';
+import { RouteAddressSearch } from '@/components/HomeAddress';
 
 export type RoadRouteProps = {
   r: Rider;
@@ -70,9 +71,11 @@ export function RoadRoute({
             const label = '경유지 ' + (i + 1);
             return (
               <div key={key}>
-                <div className="flex justify-between items-center mb-1">
+                <div className="flex flex-wrap justify-between items-center gap-1 mb-1">
                   <label htmlFor={key}>{label}</label>
-                  <div className="flex gap-1">
+                  <div className="flex flex-wrap gap-1">
+                    <RouteAddressSearch label={label} value={stop} onSelect={address =>
+                      change({ waypoints: stops.map((s, n) => n === i ? address : s) }, true)} />
                     {stops.length > 1 && (
                       <>
                         <button

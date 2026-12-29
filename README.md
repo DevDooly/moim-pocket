@@ -63,7 +63,7 @@ docker logs -f gyemoim-dashboard
 
 [모임포켓 데모](https://moim-pocket.devdooly.workers.dev/)에서 가상 모임의 여행지 추천, 투표, 일정, 정산을 체험할 수 있습니다. 데모 입장 코드는 `1234`, 모임원 A·B·C의 PIN은 `123456`, 체험 총무 코드는 `9999`입니다. 변경 내용이 모든 방문자에게 공유되므로 가상 정보만 사용하세요.
 
-[데모 빌드와 배포 방법](demo/README.md)을 참고하세요. 운영 화면과 추천 로직은 공통 소스에서 빌드합니다.
+[데모 빌드와 배포 방법](demo/README.md)을 참고하세요. 양쪽에서 같은 카카오 주소·장소 검색, 왕복 자동차 경로, 여행지 추천 및 정산 기능을 사용합니다. 체험 총무로 접속해 [정산](https://moim-pocket.devdooly.workers.dev/settlement)에서 자차를 고르면 서울시청에서 서울숲까지의 실제 도로 거리를 확인할 수 있습니다.
 
 ### Cloudflare 운영 주소
 
@@ -72,7 +72,8 @@ docker logs -f gyemoim-dashboard
 1. 미니PC의 `.env.local`에 운영 주소용 `LIVE_GROUP_PIN`과 `MOIM_PUBLIC_ORIGIN`(Worker HTTPS 주소)을 설정하고 위의 Compose 명령으로 앱을 실행합니다. 기존 외부 주소의 조회 요청은 HTTPS로 이동합니다. 서버를 재시작하면 로그아웃됩니다.
 2. 미니PC에서 HTTPS 인증서가 있는 전용 호스트를 앱 포트로 연결합니다. 프록시에서 사용자 `moim-worker`의 Basic 인증을 요구하고, 앱에 전달하기 전 Authorization 헤더를 제거합니다. 직접 접속 포트도 별도로 관리하세요.
 3. Worker 비밀 설정 `ORIGIN_HOST`에는 호스트 이름만, `ORIGIN_PASSWORD`에는 위 프록시 전용 암호를 등록합니다. 첫 배포에는 이 두 값이 담긴 로컬 JSON을 `--secrets-file`로 지정합니다. 파일은 Git과 Docker 빌드에서 제외하세요.
-4. 이후 `npx wrangler deploy --config cloudflare/wrangler.jsonc`로 재배포합니다. 새 주소에서 입장 전 `/api/bootstrap`이 403을 반환하고 입장 후에만 열리는지 확인합니다.
+4. 데모와 지도 조회를 연결할 때 무작위 32바이트 이상의 전용 비밀값 `MOIM_TRAVEL_TOKEN`을 생성해 미니PC `.env.local`과 **운영 Worker**의 비밀 설정에 동일하게 등록하고 Compose로 반영합니다. 이 값과 카카오·관광공사 키를 데모나 Git에 넣지 마세요. 외부의 `/api/demo-travel` 접근은 차단되며 데모의 `TRAVEL` 바인딩을 통해서만 지정한 여행 정보를 조회할 수 있습니다.
+5. 이후 `npx wrangler deploy --config cloudflare/wrangler.jsonc`로 운영 Worker를 먼저 갱신하고 데모를 배포합니다. 새 주소에서 입장 전 `/api/bootstrap`이 403을 반환하고 입장 후에만 열리는지 확인합니다.
 
 ---
 

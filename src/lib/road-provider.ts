@@ -16,7 +16,7 @@ export class RoadError extends Error {
 const badResponse = () => new RoadError(502, '카카오 지도 응답을 확인할 수 없습니다. 다시 시도하세요.');
 
 // Only the street and building number or lot number are needed for driving.
-function addressBase(input: string) {
+export function addressBase(input: string) {
   const plain = input
     .trim()
     .replace(/^(?:\(\d{5}\)|\[\d{5}\]|\d{5})\s*/, '')

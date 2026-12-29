@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
+import { publicDemo } from '@/lib/deployment';
 import {
   Check,
   X,
@@ -133,6 +134,7 @@ export default function LedgerPage() {
     } else {
       setExcelPassword('');
       setImapPass('');
+      if (publicDemo) setImapUser('');
       if (!isAdmin) setShowKakaoModal(false);
     }
   }, [isAdmin, showKakaoModal, fetchKakaoImportConfig]);
@@ -354,7 +356,7 @@ export default function LedgerPage() {
           imapPort,
           imapUser,
           imapPass,
-          saveConfig: true,
+          saveConfig: !publicDemo,
         }),
       });
       const data = await res.json();
@@ -366,6 +368,10 @@ export default function LedgerPage() {
         await refreshBootstrap();
       }
     } finally {
+      if (publicDemo) {
+        setImapPass('');
+        setExcelPassword('');
+      }
       setImportingKakao(false);
     }
   };
@@ -802,7 +808,9 @@ export default function LedgerPage() {
                     카카오뱅크 거래내역 엑셀 & 이메일 연동
                   </h3>
                   <p className="text-xs text-slate-500">
-                    암호 걸린 엑셀(.xlsx) 자동 복호화 · 중복 방지 · 멤버/회비 자동 매칭
+                    {publicDemo
+                      ? '가상 거래내역과 테스트 전용 메일 계정만 사용하세요. 가져온 장부는 모두에게 공개됩니다.'
+                      : '암호 걸린 엑셀(.xlsx) 자동 복호화 · 중복 방지 · 멤버/회비 자동 매칭'}
                   </p>
                 </div>
               </div>
@@ -849,7 +857,7 @@ export default function LedgerPage() {
             <div className="bg-slate-50 rounded-2xl p-3.5 space-y-2.5 border border-slate-200/70 text-xs">
               <div className="flex items-center justify-between gap-3">
                 <label className="font-bold text-slate-700 shrink-0">
-                  카카오뱅크 엑셀 비밀번호 (생년월일 6자리)
+                  {publicDemo ? '테스트 파일 비밀번호' : '카카오뱅크 엑셀 비밀번호 (생년월일 6자리)'}
                 </label>
                 <input
                   type="password"
@@ -884,7 +892,7 @@ export default function LedgerPage() {
                       : '클릭하여 카카오뱅크 엑셀(.xlsx / .csv) 파일 선택'}
                   </span>
                   <span className="text-[11px] text-slate-400 mt-1">
-                    이메일로 받은 원본 암호화 엑셀 파일을 그대로 업로드하면 서버가 입력하거나 저장한 비밀번호로 자동 복호화합니다
+                    {publicDemo ? '실제 은행 자료는 올리지 마세요. 가상 거래내역 파일은 2MB까지 가능합니다.' : '이메일로 받은 원본 암호화 엑셀 파일을 그대로 업로드하면 서버가 입력하거나 저장한 비밀번호로 자동 복호화합니다'}
                   </span>
                   <input
                     type="file"
@@ -925,6 +933,9 @@ export default function LedgerPage() {
             {/* 탭 2: 이메일(IMAP) 자동 수신 연동 */}
             {kakaoTab === 'imap' && (
               <form onSubmit={handleImportFromImap} className="space-y-3 text-xs">
+                {publicDemo && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+                  네이버 또는 Gmail의 테스트용 메일함만 연결하세요. 데모에서는 계정과 비밀번호를 저장하지 않아요.
+                </p>}
                 <div className="flex gap-1.5">
                   <button
                     type="button"
@@ -962,6 +973,7 @@ export default function LedgerPage() {
                     <input
                       type="text"
                       value={imapHost}
+                      readOnly={publicDemo}
                       onChange={(e) => setImapHost(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200"
                       required
@@ -972,6 +984,7 @@ export default function LedgerPage() {
                     <input
                       type="number"
                       value={imapPort}
+                      readOnly={publicDemo}
                       onChange={(e) => setImapPort(Number(e.target.value))}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200"
                       required
@@ -1000,6 +1013,7 @@ export default function LedgerPage() {
                     <input
                       type="password"
                       value={imapPass}
+                      autoComplete={publicDemo ? 'off' : undefined}
                       onChange={(e) => setImapPass(e.target.value)}
                       placeholder={hasImapPass ? '비워 두면 저장된 비밀번호 사용' : '비밀번호 입력'}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200"

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 
 const exclude = new Set([
-  'app/api/recommend/tour/key', 'app/api/backup', 'lib/tour-key.ts', 'lib/imap-client.ts',
+  'app/api/demo-travel', 'app/api/recommend/tour/key', 'app/api/backup', 'lib/tour-key.ts',
 ].map(p => resolve('../src', p)));
 
 // Only these generated directories are disposable. Never copy a .env, DB, uploads or the live proxy.
@@ -64,24 +64,3 @@ adapt('components/MemberGate.tsx',
 adapt('app/layout.tsx',
   ['<body>', '$&\n        <div role="note" className="bg-amber-100 px-3 py-2 text-center text-xs font-medium text-amber-950">공개 데모 · 모든 방문자가 공유합니다. 실제 개인정보와 금융 자료를 입력하지 마세요.</div>'],
   ['모임포켓 (Moim-Pocket)', '모임포켓 공개 데모']);
-adapt('components/HomeAddress.tsx',
-  ['카카오 주소 검색', '데모 주소 검색'], ['카카오로 주소 검색', '예시 주소 검색'],
-  ['검색어가 카카오로 전송됩니다. 동·호수는 빼고 검색해주세요.', '시청 등 예시 주소와 한국관광공사 관광지 주소를 검색할 수 있어요.'],
-  ['카카오맵에서 여행지 주소 검색', '관광지 주소 검색'],
-  ['여행지 추천과 주행거리 조회 시 기본 주소를 카카오로 전송해요. 동·호수는 생략해도 돼요.', '체험용 주소를 사용하세요. 예를 들어 서울시청을 검색해 보세요.']);
-for (const path of ['lib/destination-address.ts', 'app/schedule/EventDialog.tsx', 'app/settlement/useDestinationAddress.ts']) {
-  adapt(path, [/카카오맵에서 /g, '데모 목록에서 ']);
-}
-adapt('app/settlement/Directory.tsx',
-  ['카카오맵에서 회원의 출발지를 찾고 있어요…', '회원의 예시 출발지를 확인하고 있어요…'],
-  ['그 외에는 기본 주소를 카카오맵에서 조회합니다. 추천 거리는 대략적인 직선거리이며 정산에는 실제 도로 거리를 사용합니다.', '공개 데모에서는 예시 출발지의 직선거리로 추천하고 정산에는 입력한 왕복 거리를 사용합니다.']);
-adapt('app/settlement/RecommendationChoices.tsx', ['한국관광공사 TourAPI</a>', '한국관광공사 TourAPI</a> 공개 목록']);
-adapt('app/settlement/page.tsx',
-  [/<details className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-950">[\s\S]*?<\/details>/, '<p>공개 데모에서는 예시 왕복 거리를 입력해 차량별 교통비를 계산해 보세요.</p>']);
-adapt('app/settings/page.tsx',
-  [/\{\/\* ③ 데이터 백업[\s\S]*?(?=\{\/\* 기기 잠금)/, '<p className="text-sm text-slate-500">공개 데모에서는 데이터베이스 백업과 복원을 제공하지 않습니다.</p>\n']);
-adapt('app/ledger/page.tsx',
-  ["onClick={() => setKakaoTab('imap')}", 'hidden'], ["onClick={() => setKakaoTab('webhook')}", 'hidden'],
-  ['카카오뱅크 엑셀 / 이메일 가져오기', '가상 거래내역 파일 가져오기'],
-  ['카카오뱅크 거래내역 엑셀 & 이메일 연동', '공개 데모 · 가상 거래내역만 사용하세요'],
-  ['이메일로 받은 원본 암호화 엑셀 파일을 그대로 업로드하면 서버가 입력하거나 저장한 비밀번호로 자동 복호화합니다', '실제 은행 거래내역과 비밀번호는 입력하지 마세요.']);

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { allowAttempt, groupRequired, isGroupVerified, privateJson } from '@/lib/admin';
-import { AddressSearchError, searchAddresses } from '@/lib/address-search';
+import { AddressSearchError } from '@/lib/address-search';
+import { searchAddresses } from '@/lib/travel-services';
 
 export async function POST(req: NextRequest) {
   // New members have a verified group session before creating a personal profile.

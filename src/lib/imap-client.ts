@@ -1,10 +1,11 @@
-import tls from 'tls';
+import tls from 'node:tls';
 
 export interface ImapConfig {
   host: string;
   port: number;
   user: string;
   pass: string;
+  maxBytes?: number;
 }
 
 export interface ExtractedAttachment {
@@ -24,6 +25,8 @@ export async function fetchLatestKakaoExcelFromImap(
   if (!host || !user || !pass) {
     throw new Error('IMAP 호스트, 이메일 계정, 앱 비밀번호를 모두 설정해주세요.');
   }
+
+  if (/[\r\n\0]/.test(user + pass)) throw new Error('메일 로그인 정보를 확인해 주세요.');
 
   return new Promise((resolve, reject) => {
     const socket = tls.connect(
@@ -56,13 +59,20 @@ export async function fetchLatestKakaoExcelFromImap(
     });
 
     socket.on('data', (chunk) => {
+      if (config.maxBytes && buffer.length + chunk.length > config.maxBytes) {
+        clearTimeout(timeout);
+        socket.destroy();
+        reject(new Error('메일 크기가 제한을 초과했습니다.'));
+        return;
+      }
       buffer += chunk.toString('latin1');
 
       if (step === 0 && buffer.includes('\r\n')) {
         buffer = '';
         step = 1;
-        const safeUser = user.replace(/"/g, '\\"');
-        const safePass = pass.replace(/"/g, '\\"');
+        const escape = (value: string) => value.replace(/["\\]/g, '\\$&');
+        const safeUser = escape(user);
+        const safePass = escape(pass);
         sendCmd('A1', `LOGIN "${safeUser}" "${safePass}"`);
         return;
       }

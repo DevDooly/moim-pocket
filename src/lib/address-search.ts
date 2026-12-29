@@ -3,7 +3,7 @@ import { z } from 'zod';
 // Server only. Keep search queries out of URLs on our site and API keys out of the browser.
 const pageSize = 10;
 const lastPage = 45;
-const inputSchema = z.object({
+export const addressInput = z.object({
   query: z.string().trim().min(2).max(100).regex(/^[^\p{Cc}]+$/u),
   page: z.number().int().min(1).max(lastPage).default(1),
   purpose: z.literal('attraction').optional(),
@@ -40,7 +40,7 @@ function base(value?: string | null) {
   return value?.match(numbered)?.[1] || '';
 }
 
-function searchTerm(value: string) {
+export function searchTerm(value: string) {
   const clean = value.replace(/^(?:\(\d{5}\)|\[\d{5}\]|\d{5})\s+/, '').trim();
   // No need to forward an apartment number or floor when pasted with a home address.
   return base(clean) || clean.replace(/[\s,]+\d+\s*(?:동|호|층).*$/, '').trim();
@@ -67,7 +67,7 @@ function addresses(data: z.infer<typeof kakaoPage>, type: 'address' | 'keyword',
 }
 
 export async function searchAddresses(body: unknown) {
-  const parsed = inputSchema.safeParse(body);
+  const parsed = addressInput.safeParse(body);
   if (!parsed.success) throw invalid();
   const query = searchTerm(parsed.data.query);
   const attraction = parsed.data.purpose === 'attraction';

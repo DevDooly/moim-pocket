@@ -1,5 +1,7 @@
 'use client';
 
+import { publicDemo } from '@/lib/deployment';
+
 import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import {
@@ -165,7 +167,9 @@ export default function SettingsPage() {
   const handleRestoreDb = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!confirm('선택한 SQLite DB 파일로 현재 데이터를 복원(덮어쓰기)하시겠습니까?')) {
+    if (!confirm(publicDemo
+      ? '공유 중인 가상 모임 전체를 이 데모 백업 시점으로 되돌릴까요? 현재 방문자도 로그아웃됩니다.'
+      : '선택한 SQLite DB 파일로 현재 데이터를 복원(덮어쓰기)하시겠습니까?')) {
       e.target.value = '';
       return;
     }
@@ -452,11 +456,13 @@ export default function SettingsPage() {
         <div className="flex items-center gap-2">
           <Database className="w-4 h-4 text-[#FEE500]" />
           <h3 className="font-extrabold text-sm text-[#FEE500]">
-            SQLite 데이터베이스 원클릭 백업 & 복원
+            {publicDemo ? '가상 모임 백업 및 복원' : 'SQLite 데이터베이스 원클릭 백업 & 복원'}
           </h3>
         </div>
         <p className="text-xs text-slate-300 leading-relaxed">
-          백업 파일에는 모임 기록과 회원의 실명, 연락처, 주소, 계좌 정보가 모두 들어 있습니다. 총무만 접근할 수 있는 곳에 보관하세요.
+          {publicDemo
+            ? '이 데모에서 만든 암호화 백업(.moim-demo)만 복원할 수 있습니다. 운영 DB와 사진 원본은 포함하지 않습니다.'
+            : '백업 파일에는 모임 기록과 회원의 실명, 연락처, 주소, 계좌 정보가 모두 들어 있습니다. 총무만 접근할 수 있는 곳에 보관하세요.'}
         </p>
 
         {isAdmin ? (
@@ -475,7 +481,7 @@ export default function SettingsPage() {
               <span>DB 백업 파일 복원</span>
               <input
                 type="file"
-                accept=".db,.sqlite,.sqlite3"
+                accept={publicDemo ? '.moim-demo' : '.db,.sqlite,.sqlite3'}
                 onChange={handleRestoreDb}
                 className="hidden"
               />

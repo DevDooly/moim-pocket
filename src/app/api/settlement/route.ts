@@ -4,7 +4,8 @@ import { Prisma } from '@prisma/client';
 import { isAdmin, forbidden } from '@/lib/admin';
 import { prisma } from '@/lib/prisma';
 import { eventDestination, moveTrip, profile, tripSchema, problem } from '@/lib/trip';
-import { homeTag, roadsEnabled } from '@/lib/road-origin';
+import { homeTag } from '@/lib/road-origin';
+import { roadsEnabled } from '@/lib/travel-services';
 
 const response = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });

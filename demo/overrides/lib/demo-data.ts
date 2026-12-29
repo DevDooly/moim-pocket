@@ -15,10 +15,10 @@ export async function ensureDemoData() {
   const eventStart = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().replace('Z', '+00:00');
   const pollCloses = new Date(now.getTime() + 5 * 24 * 60 * 60 * 1000).toISOString().replace('Z', '+00:00');
   const members = [
-    { id: 'demo-admin', name: '체험 총무', role: 'ADMIN', region: '서울', address: '서울특별시 중구 세종대로 110' },
-    { id: 'demo-member-a', name: '모임원 A', role: 'MEMBER', region: '수원', address: '경기도 수원시 팔달구 효원로 241' },
-    { id: 'demo-member-b', name: '모임원 B', role: 'MEMBER', region: '인천', address: '인천광역시 남동구 정각로 29' },
-    { id: 'demo-member-c', name: '모임원 C', role: 'MEMBER', region: '대전', address: '대전광역시 서구 둔산로 100' },
+    { id: 'demo-admin', name: '체험 총무', role: 'ADMIN', address: '서울특별시 중구 세종대로 110' },
+    { id: 'demo-member-a', name: '모임원 A', role: 'MEMBER', address: '경기도 수원시 팔달구 효원로 241' },
+    { id: 'demo-member-b', name: '모임원 B', role: 'MEMBER', address: '인천광역시 남동구 정각로 29' },
+    { id: 'demo-member-c', name: '모임원 C', role: 'MEMBER', address: '대전광역시 서구 둔산로 100' },
   ];
   const statements: D1PreparedStatement[] = [
     database.prepare(
@@ -35,7 +35,7 @@ export async function ensureDemoData() {
     statements.push(database.prepare(
       'INSERT OR IGNORE INTO "MemberContact" ("memberId", "realName", "region", "address", "phone", "bank", "account", "holder") ' +
       "VALUES (?, ?, ?, ?, '', '', '', '')"
-    ).bind(member.id, member.name, member.region, member.address));
+    ).bind(member.id, member.name, '', member.address));
     if (member.role === 'MEMBER') {
       statements.push(database.prepare(
         'INSERT OR IGNORE INTO "MemberCredential" ("memberId", "pinHash") VALUES (?, ?)'

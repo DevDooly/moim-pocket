@@ -18,6 +18,7 @@ services:
       - MOIM_PUBLIC_ORIGIN=${MOIM_PUBLIC_ORIGIN:-}
       - ADMIN_PIN=${ADMIN_PIN:?Set ADMIN_PIN}        # 총무(관리자) 모드 전환 코드
       - KAKAO_WEBHOOK_TOKEN=${KAKAO_WEBHOOK_TOKEN:-}
+      - MOIM_TRAVEL_TOKEN=${MOIM_TRAVEL_TOKEN:-}
       - KAKAO_REST_API_KEY=${KAKAO_REST_API_KEY:-}
       - TOUR_API_KEY=${TOUR_API_KEY:-}
       - GROUP_NAME=우리계모임

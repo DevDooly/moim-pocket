@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { forbidden, isAdmin } from '@/lib/admin';
 import { prisma } from '@/lib/prisma';
 import { roadRequest, roadSchema } from '@/lib/trip';
-import { getRoadDistance, RoadError } from '@/lib/road-provider';
-import { homeTag, roadsEnabled } from '@/lib/road-origin';
+import { RoadError } from '@/lib/road-provider';
+import { getRoadDistance, roadsEnabled } from '@/lib/travel-services';
+import { homeTag } from '@/lib/road-origin';
 
 const reply = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });

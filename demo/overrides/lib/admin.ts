@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { env } from 'cloudflare:workers';
 import { getDatabase, withWriteLease } from './prisma';
 
@@ -67,6 +67,10 @@ export async function withDemoSession(request: Request, handle: () => Promise<Re
     return forbidden();
   }
   const state = await readSession(request);
+  // Optional, demo-specific token: only a file POST can enter through the webhook.
+  if (path === '/api/import/kakao' && request.method === 'POST' && isImportWebhook(request)) {
+    return context.run(state, () => withWriteLease(handle));
+  }
   if (path !== '/api/auth') {
     if (!state.digest) return groupRequired();
     if (!state.member && !['/api/bootstrap', '/api/profile', '/api/profile/address'].includes(path)) return memberRequired();
@@ -85,7 +89,7 @@ export async function withDemoSession(request: Request, handle: () => Promise<Re
     }
   }
   return context.run(state, async () => {
-    const serialize = write && /^\/api\/(polls|profile|schedule|settings|ledger|settlement|import\/kakao)$/.test(path);
+    const serialize = write && /^\/api\/(polls|profile|schedule|settings|settings\/member|ledger|settlement|backup|import\/kakao)$/.test(path);
     try {
       const owner = path === '/api/recommend' ? state.member : null;
       const prior = owner && request.headers.get('cookie')?.match(/(?:^|;\s*)moim_previous=(\d{1,16}(?:-\d{1,16}){0,5})(?:;|$)/)?.[1];
@@ -101,6 +105,14 @@ export async function withDemoSession(request: Request, handle: () => Promise<Re
       if (state.revoked.size) await getDatabase().batch(invalidations(state));
     }
   });
+}
+
+export function isImportWebhook(req: Request) {
+  const key = env.KAKAO_WEBHOOK_TOKEN;
+  if (!key || key.length < 32) return false;
+  const supplied = Buffer.from(req.headers.get('authorization') ?? '');
+  const expected = Buffer.from('Bearer ' + key);
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }
 
 export function isLive(_request: Request) { return false; }

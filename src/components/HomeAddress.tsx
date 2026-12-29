@@ -139,6 +139,29 @@ function SearchDialog({ choose, close, initial }: { choose: (address: string) =>
   );
 }
 
+export function RouteAddressSearch({ label, value, onSelect }: {
+  label: string;
+  value: string;
+  onSelect: (address: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+  return (
+    <>
+      <button type="button" ref={trigger} aria-haspopup="dialog" aria-label={label + ' 카카오 주소 검색'}
+        className="inline-flex shrink-0 items-center gap-1" onClick={() => setOpen(true)}>
+        <Search size={15} aria-hidden /> 주소 검색
+      </button>
+      {open && <SearchDialog initial={value.trim().slice(0, 100)}
+        choose={address => { onSelect(address); close(); }} close={close} />}
+    </>
+  );
+}
+
 export function HomeAddress({ value, onChange, purpose = 'home', place = '', onEdit }: {
   value: string;
   onChange: (value: string) => void;

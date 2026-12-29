@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
 import { allowAttempt, forbidden, identity, isAdmin, privateJson } from '@/lib/admin';
 import { prisma } from '@/lib/prisma';
-import { originRequest, recommendationOrigins } from '@/lib/recommendation-origin';
+import { originRequest } from '@/lib/recommendation-origin';
+import { recommendationOrigins } from '@/lib/travel-services';
 
 export async function POST(req: NextRequest) {
   if (!isAdmin(req) || req.headers.get('sec-fetch-site') === 'cross-site') return forbidden();

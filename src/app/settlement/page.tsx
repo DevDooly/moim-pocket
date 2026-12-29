@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { CarFront, CheckCircle2, Wallet, ReceiptText, Copy } from 'lucide-react';
 import { MemberRecommendations } from '../recommend/MemberRecommendations';
 import { useApp } from '@/components/AppContext';
+import { RouteAddressSearch } from '@/components/HomeAddress';
 import {
   Person,
   TravelEvent,
@@ -240,6 +241,12 @@ function Workspace() {
     if (deleted.has(r.memberId) && r.road) return { ...r, road: undefined, manualKm: r.km > 0 };
     return clearRoad(r);
   }
+  function changeDestination(destination: string, recalculate = false) {
+    if (!trip || trip.locked) return;
+    routes.reset();
+    change({ destination, riders: trip.riders.map(routeChanged) });
+    if (recalculate) drivers.forEach(r => routes.lookup(destination, routeChanged(r)));
+  }
   function editDriver(r: Rider, patch: Partial<Rider>, recalculate = false) {
     if (!trip || trip.locked) return;
     if (patch.mode || patch.waypoints) routes.reset(r.memberId);
@@ -444,19 +451,18 @@ function Workspace() {
                           <CarFront />
                           참석자와 이동수단 <span className="badge">{ids.length}명</span>
                         </h2>
-                        <label>
-                          여행지 주소 또는 장소명
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-1">
+                            <label htmlFor="trip-destination">여행지 주소 또는 장소명</label>
+                            {!trip.locked && <RouteAddressSearch label="여행지" value={trip.destination}
+                              onSelect={address => changeDestination(address, true)} />}
+                          </div>
                           <input
+                            id="trip-destination"
                             maxLength={250}
                             placeholder="도로명과 건물번호 또는 정확한 장소명"
                             value={trip.destination}
-                            onChange={(e) => {
-                              routes.reset();
-                              change({
-                                destination: e.target.value,
-                                riders: trip.riders.map(routeChanged),
-                              });
-                            }}
+                            onChange={(e) => changeDestination(e.target.value)}
                             onBlur={(e) => {
                               if (!e.relatedTarget?.closest('button'))
                                 drivers.forEach((r) => routes.lookup(trip.destination, r));
@@ -466,7 +472,7 @@ function Workspace() {
                                 e.currentTarget.blur();
                             }}
                           />
-                        </label>
+                        </div>
                         {trip.paidDestination !== undefined && (
                           <div className="rounded-xl bg-amber-50 p-3 text-sm" role="status">
                             일정의 도착지가 변경됐어요. 기존 송금 내역과 금액은 변경 전 도착지

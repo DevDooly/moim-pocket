@@ -12,6 +12,8 @@ declare namespace Cloudflare {
     DB?: D1Database;
     BUCKET?: R2Bucket;
     SESSION_SECRET?: string;
+    KAKAO_WEBHOOK_TOKEN?: string;
+    TRAVEL?: { lookup(input: unknown): Promise<{ status: number; value: unknown }> };
   }
 }
 declare module "cloudflare:workers" {

@@ -14,6 +14,7 @@ function fail(status, message) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (/^\/api\/demo-travel\/?$/i.test(url.pathname)) return fail(404, '요청한 경로를 찾을 수 없습니다.');
     const read = ['GET', 'HEAD'].includes(request.method);
     if (url.protocol !== 'https:') {
       if (!read) return fail(403, 'HTTPS로 접속해주세요.');
@@ -43,6 +44,7 @@ export default {
         headers.delete(key);
       }
     }
+    headers.delete('X-Moim-Travel');
     headers.set('Authorization', 'Basic ' + btoa('moim-worker:' + env.ORIGIN_PASSWORD));
     headers.set('X-Moim-Deployment', 'live');
     headers.set('X-Forwarded-Proto', 'https');
