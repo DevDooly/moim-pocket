@@ -10,6 +10,7 @@ import {
   TravelEvent,
   Rates,
   applyPendingRates,
+  needsFuelPrice,
   Rider,
   Trip,
   rider,
@@ -121,7 +122,13 @@ function Workspace() {
     setMessage('');
   });
   const routing = routes.count > 0;
-  const pricing = !!trip && !trip.locked && trip.riders.some(r => r.ratePending);
+  const pricing = !!trip && !trip.locked && trip.riders.some(r => needsFuelPrice(r, rates));
+  function loadRates() {
+    setRates(null);
+    request(api + '/prices')
+      .then(setRates)
+      .catch(() => setRates({ oil: [], date: '', electric: [], online: false }));
+  }
   // Drivers can be selected before the independent price request completes.
   useEffect(() => {
     if (pricing && rates) setTrip(t => t && applyPendingRates(t, rates));
@@ -159,9 +166,7 @@ function Workspace() {
         },
       )
       .catch((e) => setError(e.message));
-    request(api + '/prices')
-      .then(setRates)
-      .catch(() => setRates({ oil: [], date: '', electric: [], online: false }));
+    loadRates();
   }, []);
 
   // Recheck lightweight event metadata on tab switches and after edits made
@@ -576,7 +581,7 @@ function Workspace() {
                                   rates.oil[1] +
                                   '원'
                                 : '유가 조회 실패 · 직접 입력하세요.'}{' '}
-                            · 공공 충전요금은 출력별로 적용되며 실제 단가로 수정할 수 있습니다.
+                            · 전기차는 충전 출력별 요금, 수소차는 전국 평균가를 적용합니다. 실제 단가로 수정할 수 있습니다.
                           </p>
                         )}
                         {!trip.locked &&
@@ -631,6 +636,7 @@ function Workspace() {
                             plan={trip.tollPlan}
                             name={name(r.memberId)}
                             rates={rates}
+                            retryRates={loadRates}
                             address={people.find((p) => p.id === r.memberId)?.contact?.address || ''}
                             vehicle={people.find((p) => p.id === r.memberId)?.contact?.vehicle}
                             destination={trip.destination}

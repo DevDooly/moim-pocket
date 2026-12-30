@@ -1,8 +1,8 @@
 // Opt-in check. Uses real Kakao requests and only the public demo fixtures.
 // Never post profile, event or accounting changes, even on the local preview.
 import assert from 'node:assert/strict';
-import { tollEstimate, tollPlan } from '../../src/lib/trip.ts';
-import { driverHipass } from '../../src/lib/vehicles.ts';
+import { drivingCosts, fuelPrice, hydrogenQuote, rider, tollEstimate, tollPlan, withRoad } from '../../src/lib/trip.ts';
+import { driverHipass, transportChange } from '../../src/lib/vehicles.ts';
 
 const target = process.argv[2];
 assert.ok(target === '--public-demo' || /^\d{1,5}$/.test(target), 'Pass a preview port or --public-demo');
@@ -37,6 +37,7 @@ try {
   assert.equal(typeof (await api('profile')).contact.hipassRegistered, 'boolean');
   await api('settings/member?id=demo-member-b', undefined, 403);
   await api('settlement?view=schedule', undefined, 403);
+  await api('settlement/prices', undefined, 403);
   await api('settlement', undefined, 403);
   assert.equal((await api('auth')).isAdmin, false);
   await api('auth', { action: 'logout_member' });
@@ -102,6 +103,23 @@ try {
   }
   const prices = await api('settlement/prices');
   console.log('단가 항목 수', { oil: prices.oil.length, electric: prices.electric.length, lpg: !!prices.lpg });
+  const { hydrogen } = prices;
+  assert.ok(hydrogen?.average > 0 && hydrogen.stations.length && hydrogen.checkedAt);
+  const row = rider('nexo');
+  const selected = transportChange(row, '자차', '현대 2025년식 넥쏘(NH2) FCEV 19인치 [KEA:441157868]',
+    (fuel, tier) => fuelPrice(prices, fuel, tier));
+  const nexo = withRoad({ ...row, ...selected, profileHipass: true }, eco);
+  assert.equal(nexo.efficiency, 95.1);
+  assert.equal(nexo.rate, hydrogen.average);
+  const kg = (eco.outboundMeters + eco.returnMeters) / 1000 / 95.1;
+  const charge = drivingCosts(nexo, plan);
+  assert.equal(charge.travel, Math.round(kg * hydrogen.average) + total);
+  const station = hydrogen.stations.find(s => s.rate !== hydrogen.average);
+  assert.ok(station && station.name && station.address);
+  const quoted = { ...nexo, ...hydrogenQuote(hydrogen, station) };
+  assert.equal(drivingCosts(quoted, plan).travel, Math.round(kg * station.rate) + total);
+  console.log('PASS · 수소 충전소', hydrogen.stations.length, '곳 · 전국 평균', hydrogen.average,
+    '원/kg · 넥쏘 충전비', charge.fuel, '원 · 통행료 포함', charge.travel, '원');
   const catalog = await api('recommend/tour');
   assert.ok(catalog.places.length);
   console.log('추천 관광지', catalog.places.length);

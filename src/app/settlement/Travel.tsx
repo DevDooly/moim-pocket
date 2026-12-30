@@ -1,27 +1,30 @@
-import { Rider, Rates, drivingCosts, evUrl, oilUrl, fuelPrice, fuels, modes, tiers } from '@/lib/trip';
+import { Rider, Rates, drivingCosts, evUrl, oilUrl, fuelPrice, fuels, modes, needsFuelPrice, tiers } from '@/lib/trip';
 import { fuelUnit, keaUrl, resolveVehicle, transportChange, vehiclePreset } from '@/lib/vehicles';
 import { VehicleSelect } from '@/components/VehicleSelect';
 import { lpgUrl } from '@/lib/lpg';
 import { RoadRoute, type RoadRouteProps } from './RoadRoute';
+import { HydrogenPrice } from './HydrogenPrice';
 
 export function Travel({
   r,
   name,
   change,
   rates,
+  retryRates,
   vehicle,
   ...routing
-}: RoadRouteProps & { rates: Rates | null; vehicle?: string }) {
+}: RoadRouteProps & { rates: Rates | null; retryRates: () => void; vehicle?: string }) {
   const match = vehiclePreset(r.model,r.fuel);
   const preset = match && match[1] === r.fuel && match[2] === r.efficiency ? match : undefined;
   const plugIn = preset && resolveVehicle(r.model)?.spec.electric;
   const ev = r.fuel === '전기';
+  const hydrogen = r.fuel === '수소';
   const unit = fuelUnit(r.fuel);
   const price = (fuel: Rider['fuel'], tier: number) => fuelPrice(rates, fuel, tier);
   const quote = price(r.fuel, r.tier);
-  const waiting = r.ratePending ? '단가 조회 중…' : routing.calculating ? '경로 조회 중…' : '';
+  const waiting = !routing.locked && needsFuelPrice(r, rates) ? '단가 조회 중…' : routing.calculating ? '경로 조회 중…' : '';
   const costs = drivingCosts(r, routing.plan);
-  const fuelLabel = ev ? '충전비' : '연료비';
+  const fuelLabel = hydrogen ? '수소 충전비' : ev ? '충전비' : '연료비';
   return (
     <div className="trip-line">
       <div className="flex items-center gap-3">
@@ -36,7 +39,7 @@ export function Travel({
             <option key={m}>{m}</option>
           ))}
         </select>
-        {r.mode === '자차' && <b>{waiting || costs.travel.toLocaleString('ko-KR') + '원'}</b>}
+        {r.mode === '자차' && <b>{waiting || (hydrogen && !r.rate ? '단가 확인 필요' : costs.travel.toLocaleString('ko-KR') + '원')}</b>}
       </div>
       {r.mode === '자차' ? (
         <>
@@ -110,22 +113,30 @@ export function Travel({
                 {preset[3] === keaUrl ? '한국에너지공단 표시연비' : '제조사 제원'} ↗
               </a>
             )}
-            {r.fuel === '수소' ? <span>수소 충전 단가를 원/kg 단위로 입력하세요.</span> : (
+            {!hydrogen && (
               <a target="_blank" rel="noreferrer" href={ev ? evUrl : r.fuel === 'LPG' ? lpgUrl : oilUrl}>
                 {r.source || '단가 출처'} ↗
               </a>
             )}
-            {quote.rate > 0 && (
+            {!hydrogen && quote.rate > 0 && (
               <button type="button" onClick={() => change(quote)}>
                 조회 단가 {quote.rate}원 적용
               </button>
             )}
           </div>
+          {hydrogen && (
+            <HydrogenPrice name={name} source={r.source} prices={rates?.hydrogen} loading={!rates}
+              locked={routing.locked} retry={retryRates} apply={value => change({ ...value, ratePending: false })} />
+          )}
           {!waiting && (
-            r.efficiency && !r.rate && r.fuel !== '수소' && !quote.rate && rates
+            hydrogen && (!r.efficiency || !r.km || !r.rate)
+              ? <p role="status">왕복 거리, 공인 복합연비와 kg당 단가를 모두 확인하면 충전비가 계산됩니다.</p>
+              : r.efficiency && !r.rate && !quote.rate && rates
               ? <p role="status">단가를 확인할 수 없습니다. 적용할 단가를 입력해 주세요.</p>
               : <div className="space-y-1">
-                  <p>{fuelLabel} {r.km} km ÷ {r.efficiency || '효율'} × {r.rate || '단가'} = {costs.fuel.toLocaleString('ko-KR')}원</p>
+                  {hydrogen ? (
+                    <p>수소 충전비 {r.km} km ÷ {r.efficiency} km/kg × {r.rate.toLocaleString('ko-KR')}원/kg = {costs.fuel.toLocaleString('ko-KR')}원</p>
+                  ) : <p>{fuelLabel} {r.km} km ÷ {r.efficiency || '효율'} × {r.rate || '단가'} = {costs.fuel.toLocaleString('ko-KR')}원</p>}
                   <div className="flex flex-wrap justify-between items-center gap-x-2 text-sm">
                     <span>
                       {fuelLabel} {costs.fuel.toLocaleString('ko-KR')}원

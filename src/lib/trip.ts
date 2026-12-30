@@ -1,11 +1,15 @@
 import { z } from 'zod';
+import type { HydrogenPrices, HydrogenStation } from './hydrogen';
 
 export const fuels = ['보통휘발유', '경유', '전기', 'LPG', '수소'] as const;
 export const modes = ['미정', '자차', '동승', '기차', '버스', '비행기', '렌터카', '기타'] as const;
 export const tiers = ['30 미만', '30~50', '50~100', '100~200', '200 이상'];
 export const oilUrl = 'https://www.opinet.co.kr/user/dopttot/doptTotSelect.do';
 export const evUrl = 'https://www.korea.kr/multi/visualNewsView.do?newsId=148967839';
-export type Rates = { oil: number[]; date: string; electric: number[]; online: boolean; lpg?: number; lpgDate?: string };
+export type Rates = {
+  oil: number[]; date: string; electric: number[]; online: boolean;
+  lpg?: number; lpgDate?: string; hydrogen?: HydrogenPrices;
+};
 
 const id = z.string().min(1).max(100);
 const short = z.string().trim().max(80);
@@ -240,9 +244,16 @@ export function rider(memberId: string): Rider {
   };
 }
 
+export function hydrogenQuote(prices: HydrogenPrices, station?: HydrogenStation) {
+  return {
+    rate: station?.rate ?? prices.average,
+    source: '수소유통정보시스템 · ' + (station?.name ?? '전국 평균') + ' · ' + prices.checkedAt + ' 조회',
+  };
+}
+
 export function fuelPrice(rates: Rates | null, fuel: Rider['fuel'], tier: number) {
-  if (fuel === '수소') return { rate: 0, source: '' };
   if (!rates) return { rate: 0, source: '', ratePending: true };
+  if (fuel === '수소') return rates.hydrogen ? hydrogenQuote(rates.hydrogen) : { rate: 0, source: '' };
   if (fuel === 'LPG') return { rate: rates.lpg || 0, source: rates.lpg ? '오피넷 ' + rates.lpgDate : '' };
   const electric = fuel === '전기';
   const rate = (electric ? rates.electric[tier] : rates.oil[fuels.indexOf(fuel)]) || 0;
@@ -252,10 +263,16 @@ export function fuelPrice(rates: Rates | null, fuel: Rider['fuel'], tier: number
   return { rate, source };
 }
 
+export function needsFuelPrice(r: Rider, rates: Rates | null) {
+  // Older hydrogen drafts have no quote. Never replace a saved or manually edited price.
+  return !!r.ratePending || (r.mode === '자차' && r.fuel === '수소' && !r.rate && !r.source &&
+    (!rates || !!rates.hydrogen?.average));
+}
+
 export function applyPendingRates(trip: Trip, rates: Rates): Trip {
-  if (trip.locked || !trip.riders.some(r => r.ratePending)) return trip;
+  if (trip.locked || !trip.riders.some(r => needsFuelPrice(r, rates))) return trip;
   const riders = trip.riders.map(r => {
-    if (!r.ratePending) return r;
+    if (!needsFuelPrice(r, rates)) return r;
     const { ratePending: _, ...row } = r;
     if (row.source || row.rate) return row;
     return { ...row, ...fuelPrice(rates, row.fuel, row.tier) };

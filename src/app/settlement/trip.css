@@ -86,6 +86,20 @@
   background: #143443;
   color: white;
 }
+.trips .hydrogen-actions button {
+  padding: 10px;
+  font-size: 12px;
+}
+.trips button.station-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: white;
+  border: 1px solid #d2e5e1;
+}
 .trips button.remove {
   color: #ac3d3d;
   background: #fff1f1;
