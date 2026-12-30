@@ -59,10 +59,10 @@ export function useRoadLookup(
           signal,
         });
         const body = await res.json();
-        if (!res.ok) error = body.error || '도로 거리 조회에 실패했습니다.';
+        if (!res.ok) error = body.error || '왕복 거리와 통행료를 조회하지 못했습니다.';
         else if (!signal.aborted) apply(id, roadSchema.parse(body.road));
       } catch {
-        error = '도로 거리 조회에 실패했습니다. 연결 상태를 확인하고 다시 시도하세요.';
+        error = '왕복 거리와 통행료를 조회하지 못했습니다. 연결 상태를 확인하고 다시 시도하세요.';
       } finally {
         if (!signal.aborted) {
           pending.current.delete(id);

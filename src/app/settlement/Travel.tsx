@@ -1,4 +1,4 @@
-import { Rider, Rates, drive, evUrl, oilUrl, fuelPrice, fuels, modes, tiers } from '@/lib/trip';
+import { Rider, Rates, drivingCosts, evUrl, oilUrl, fuelPrice, fuels, modes, tiers } from '@/lib/trip';
 import { fuelUnit, keaUrl, resolveVehicle, transportChange, vehiclePreset } from '@/lib/vehicles';
 import { VehicleSelect } from '@/components/VehicleSelect';
 import { lpgUrl } from '@/lib/lpg';
@@ -19,7 +19,9 @@ export function Travel({
   const unit = fuelUnit(r.fuel);
   const price = (fuel: Rider['fuel'], tier: number) => fuelPrice(rates, fuel, tier);
   const quote = price(r.fuel, r.tier);
-  const waiting = r.ratePending ? '단가 조회 중…' : routing.calculating && !r.km ? '거리 조회 중…' : '';
+  const waiting = r.ratePending ? '단가 조회 중…' : routing.calculating ? '경로 조회 중…' : '';
+  const costs = drivingCosts(r);
+  const fuelLabel = ev ? '충전비' : '연료비';
   return (
     <div className="trip-line">
       <div className="flex items-center gap-3">
@@ -34,7 +36,7 @@ export function Travel({
             <option key={m}>{m}</option>
           ))}
         </select>
-        {r.mode === '자차' && <b>{waiting || drive(r).toLocaleString() + '원'}</b>}
+        {r.mode === '자차' && <b>{waiting || costs.travel.toLocaleString('ko-KR') + '원'}</b>}
       </div>
       {r.mode === '자차' ? (
         <>
@@ -121,7 +123,16 @@ export function Travel({
           {!waiting && (
             r.efficiency && !r.rate && r.fuel !== '수소' && !quote.rate && rates
               ? <p role="status">단가를 확인할 수 없습니다. 적용할 단가를 입력해 주세요.</p>
-              : <p>{r.km} km ÷ {r.efficiency || '효율'} × {r.rate || '단가'} = {drive(r).toLocaleString()}원</p>
+              : <div className="space-y-1">
+                  <p>{fuelLabel} {r.km} km ÷ {r.efficiency || '효율'} × {r.rate || '단가'} = {costs.fuel.toLocaleString('ko-KR')}원</p>
+                  <div className="flex flex-wrap justify-between items-center gap-x-2 text-sm">
+                    <span>
+                      {fuelLabel} {costs.fuel.toLocaleString('ko-KR')}원
+                      {costs.toll === undefined ? ' · 통행료 미포함' : ' + 통행료 ' + costs.toll.toLocaleString('ko-KR') + '원'}
+                    </span>
+                    <strong>이동비 {costs.travel.toLocaleString('ko-KR')}원</strong>
+                  </div>
+                </div>
           )}
         </>
       ) : (

@@ -22,9 +22,14 @@ export const roadRequest = z
     waypoints,
   })
   .strict();
+export const tollAmount = z.number().int().min(0).max(999999999);
 export const roadSchema = z.object({
   outboundMeters: z.number().int().positive().max(1500000),
   returnMeters: z.number().int().positive().max(1500000),
+  // Older routes have neither key. A new lookup can explicitly report an
+  // unknown toll (null), as distinct from a confirmed free route (0).
+  outboundToll: tollAmount.nullish(),
+  returnToll: tollAmount.nullish(),
   calculatedAt: z.string().datetime(),
   originTag,
 });
@@ -65,6 +70,9 @@ export const tripSchema = z.object({
         waypoints: waypoints.optional(),
         road: roadSchema.optional(),
         manualKm: z.boolean().optional(),
+        // Actual round-trip payment, including a possible exemption (0).
+        // Omit to follow the map estimate, including after recalculation.
+        tollOverride: tollAmount.optional(),
         efficiency: z.number().min(0).max(200),
         tier: z.number().int().min(0).max(4),
         rate: z.number().min(0).max(99999),
@@ -112,6 +120,11 @@ export type Person = {
 
 export function roadKm(road: Road) {
   return (road.outboundMeters + road.returnMeters) / 1000;
+}
+
+export function roadToll(road?: Road) {
+  if (road?.outboundToll == null || road.returnToll == null) return undefined;
+  return road.outboundToll + road.returnToll;
 }
 
 function hasActual(r: Rider) {
@@ -195,8 +208,15 @@ export function applyPendingRates(trip: Trip, rates: Rates): Trip {
   return { ...trip, riders };
 }
 
+export function drivingCosts(r: Rider) {
+  const driving = r.mode === '자차';
+  const fuel = driving && r.efficiency > 0 ? Math.round((r.km * r.rate) / r.efficiency) : 0;
+  const toll = driving ? (r.tollOverride ?? roadToll(r.road)) : undefined;
+  return { fuel, toll, travel: fuel + (toll ?? 0) };
+}
+
 export function drive(r: Rider) {
-  return r.mode === '자차' && r.efficiency > 0 ? Math.round((r.km * r.rate) / r.efficiency) : 0;
+  return drivingCosts(r).travel;
 }
 
 export function summarize(t: Trip) {
@@ -204,7 +224,8 @@ export function summarize(t: Trip) {
     const personal = t.costs
       .filter((c) => c.checked && c.memberId === r.memberId)
       .reduce((a, c) => a + c.amount, 0);
-    return { id: r.memberId, travel: drive(r), personal, amount: personal + drive(r), share: 0 };
+    const costs = drivingCosts(r);
+    return { id: r.memberId, ...costs, personal, amount: personal + costs.travel, share: 0 };
   });
   const total = rows.reduce((a, b) => a + b.amount, 0);
   const transfers: { key: string; from: string; to: string; amount: number }[] = [];
@@ -244,6 +265,9 @@ export function problem(t: Trip) {
     return '효율은 0.1 이상이어야 합니다.';
   if (t.locked) {
     if (!ids.size || t.riders.some((r) => r.mode === '미정')) return '참석자별 이동수단을 선택하세요.';
+    if (t.riders.some(r => r.mode === '자차' && r.tollOverride === undefined && r.road &&
+      (r.road.outboundToll !== undefined || r.road.returnToll !== undefined) && roadToll(r.road) === undefined))
+      return '왕복 통행료를 확인하지 못했습니다. 경로를 다시 계산하거나 실제 납부액을 입력하세요. 무료인 경우 0원을 입력하세요.';
     if (
       t.riders.some(
         (r) => r.mode === '자차' && (!r.model.trim() || !r.km || !r.rate || r.efficiency < 0.1),

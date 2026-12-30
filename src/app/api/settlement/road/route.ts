@@ -23,11 +23,11 @@ export async function POST(req: NextRequest) {
     if (!contact?.address) return reply({ error: '회원 정보에 운전자 집 주소를 등록하세요.' }, 422);
     if (homeTag(contact) !== originTag)
       return reply({ error: '집 주소가 변경되었습니다. 새로고침 후 다시 조회하세요.' }, 409);
-    const distances = await getRoadDistance(contact.address, destination, waypoints);
-    const road = roadSchema.parse({ ...distances, originTag, calculatedAt: new Date().toISOString() });
+    const route = await getRoadDistance(contact.address, destination, waypoints);
+    const road = roadSchema.parse({ ...route, originTag, calculatedAt: new Date().toISOString() });
     return reply({ road });
   } catch (e) {
     if (e instanceof RoadError) return reply({ error: e.message }, e.status);
-    return reply({ error: '도로 거리를 조회하지 못했습니다. 다시 시도하세요.' }, 502);
+    return reply({ error: '왕복 거리와 통행료를 조회하지 못했습니다. 다시 시도하세요.' }, 502);
   }
 }

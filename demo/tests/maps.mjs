@@ -49,12 +49,21 @@ try {
   for (const waypoints of [[], [via]]) {
     const { road } = await api('settlement/road', { ...route, waypoints });
     assert.equal(road.originTag, driver.originTag);
-    const { outboundMeters: out, returnMeters: back } = road;
+    const { outboundMeters: out, returnMeters: back, outboundToll, returnToll } = road;
     assert.ok(out > 1000 && back > 1000 && out + back < 100000);
+    assert.ok([outboundToll, returnToll].every(t => Number.isInteger(t) && t >= 0));
     totals.push(out + back);
     console.log(waypoints.length ? '경유' : '직행', out, '+', back, '=', (out + back) / 1000, 'km');
   }
   assert.notEqual(totals[0], totals[1]);
+  const demoC = people.find(p => p.id === 'demo-member-c');
+  assert.equal(demoC?.contact?.address === '대전광역시 서구 둔산로 100', true, 'Changed demo origin. Skip toll check.');
+  const { road: highway } = await api('settlement/road', {
+    ...route, memberId: demoC.id, originTag: demoC.originTag,
+  });
+  const fares = [highway.outboundToll, highway.returnToll];
+  assert.ok(fares.every(t => Number.isInteger(t) && t >= 0));
+  console.log('대전시청 ↔ 서울숲 통행료', fares[0], '+', fares[1], '=', fares[0] + fares[1], '원');
   const prices = await api('settlement/prices');
   console.log('단가 항목 수', { oil: prices.oil.length, electric: prices.electric.length, lpg: !!prices.lpg });
   const catalog = await api('recommend/tour');

@@ -143,3 +143,25 @@
 .trips .road-route button.stop-action {
   padding: 10px;
 }
+.trips .route-estimate {
+  width: 100%;
+  margin-bottom: 6px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.trips .route-estimate :is(th, td) {
+  text-align: right;
+  padding: 4px;
+}
+.trips .route-estimate th:first-child {
+  text-align: left;
+}
+.trips .route-estimate thead {
+  color: #496574;
+  font-size: 12px;
+}
+.trips .route-estimate tfoot {
+  border-top: 1px solid #badbd6;
+  color: #086258;
+  font-weight: 800;
+}

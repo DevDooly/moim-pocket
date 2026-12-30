@@ -133,7 +133,9 @@ async function main() {
         memberId, mode: '자차', model: 'QA', fuel: '보통휘발유', efficiency: 12, tier: 2, rate: 1600,
         km: memberId === driver ? 45 : 57, manualKm: memberId === manual,
         source: 'QA', note: '', waypoints: ['QA stop'],
-        road: { originTag, outboundMeters: 20000, returnMeters: 25000, calculatedAt: new Date().toISOString() },
+        road: { originTag, outboundMeters: 20000, returnMeters: 25000,
+          outboundToll: 1200, returnToll: 1500, calculatedAt: new Date().toISOString() },
+        ...(memberId === manual && { tollOverride: 0 }),
       };
     });
     return {
@@ -145,11 +147,18 @@ async function main() {
     assert(!data.locked && !data.paidDestination && !data.paid.length &&
       data.riders.every(r => !r.road && r.waypoints[0] === 'QA stop') &&
       data.riders[0].km === 0 && data.riders[1].km === 57 && data.riders[1].manualKm &&
+      data.riders[0].tollOverride === undefined && data.riders[1].tollOverride === 0 &&
       data.costs[0].amount === 5123 && data.costs[0].checked,
-    'Expected cleared map distances, retained manual distance, waypoints and personal expenses');
+    'Expected cleared map estimates, retained manual distance and tolls, waypoints and personal expenses');
   }
   await change('save', 0, { expectedDestination: initial.address, trip: trip(initial.address) }, 409);
+  const invalid = trip(edited.address);
+  invalid.riders[0].tollOverride = -50;
+  await change('save', 0, { expectedDestination: edited.address, trip: invalid }, 400);
   const locked = await change('save', 0, { expectedDestination: edited.address, trip: trip(edited.address) });
+  assert.equal(locked.data.riders[1].tollOverride, 0);
+  assert.equal(locked.data.riders[0].road.outboundToll, 1200);
+  assert.equal(locked.data.riders[0].road.returnToll, 1500);
   await remove(admin, current.revision, 409);
   const confirmed = await schedule();
   assert(confirmed.isSettled && confirmed.settlementLocked && !confirmed.hasPayments, 'Expected an unpaid lock');

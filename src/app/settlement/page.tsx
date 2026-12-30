@@ -17,6 +17,7 @@ import {
   problem,
   tripSchema,
   clearRoad,
+  roadToll,
   eventDestination,
   refreshOrigins,
   withRoad,
@@ -244,7 +245,9 @@ function Workspace() {
   }
   function routeChanged(r: Rider): Rider {
     // A changed route cannot be queried again without the deleted member's address.
-    if (deleted.has(r.memberId) && r.road) return { ...r, road: undefined, manualKm: r.km > 0 };
+    if (deleted.has(r.memberId) && r.road) return {
+      ...r, road: undefined, manualKm: r.km > 0, tollOverride: r.tollOverride ?? roadToll(r.road),
+    };
     return clearRoad(r);
   }
   function changeDestination(destination: string, recalculate = false) {
@@ -260,7 +263,7 @@ function Workspace() {
     // Another driver's lookup can finish while this driver is being edited.
     change((t) => ({ riders: t.riders.map((x) => (x.memberId === r.memberId ? update(x) : x)) }));
     if (!deleted.has(r.memberId) && (patch.mode === '자차' || recalculate))
-      routes.lookup(trip.destination, update(r));
+      routes.lookup(trip.destination, update(r), patch.mode === '자차' && roadToll(r.road) === undefined);
   }
   function submit(action: string, extra: Record<string, unknown> = {}) {
     run(async () => {
@@ -288,7 +291,7 @@ function Workspace() {
       riders: trip?.riders.map((r) =>
         r.mode === '자차' || deleted.has(r.memberId)
           ? r
-          : { ...r, waypoints: undefined, road: undefined, km: 0, manualKm: false },
+          : { ...r, waypoints: undefined, road: undefined, km: 0, manualKm: false, tollOverride: undefined },
       ),
     });
     if (!parsed.success) {
@@ -347,7 +350,7 @@ function Workspace() {
             (busy
               ? '저장 중…'
               : routing
-                ? '왕복 도로 거리 조회 중 · 남은 차량 ' + routes.count + '대'
+                ? '왕복 거리·통행료 조회 중 · 남은 차량 ' + routes.count + '대'
                 : message)}
         </div>
       )}
@@ -548,7 +551,7 @@ function Workspace() {
                             <div className="space-y-2">
                               <p>
                                 자차 선택과 경로 변경 시 집 주소, 여행지, 경유지를 카카오로 보내 왕복
-                                도로 거리를 계산합니다. 직접 수정한 거리는 유지됩니다.
+                                도로 거리와 통행료를 계산합니다. 직접 수정한 거리와 통행료는 다시 계산해도 유지됩니다.
                               </p>
                               {drivers.length > 0 && (
                                 <button
@@ -566,14 +569,14 @@ function Workspace() {
                                     drivers.forEach((r) => routes.lookup(trip.destination, r, true))
                                   }
                                 >
-                                  자차 전체 왕복 거리 계산
+                                  자차 전체 왕복 거리·통행료 계산
                                 </button>
                               )}
                             </div>
                           ) : (
                             <details className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-950">
                               <summary className="cursor-pointer font-bold">
-                                도로 거리 자동 조회 · 카카오 키 설정 필요
+                                도로 거리·통행료 자동 조회 · 카카오 키 설정 필요
                               </summary>
                               <p className="mt-2">
                                 <a
@@ -584,7 +587,7 @@ function Workspace() {
                                   카카오 디벨로퍼스
                                 </a>
                                 에서 카카오맵을 활성화하고 서버의 .env.local에 KAKAO_REST_API_KEY를
-                                설정한 뒤 재시작하세요. 연결 전에도 실거리 입력은 가능합니다.
+                                설정한 뒤 재시작하세요. 연결 전에도 거리와 통행료는 직접 입력할 수 있습니다.
                               </p>
                             </details>
                           ))}
@@ -613,7 +616,7 @@ function Workspace() {
                           사비 기록
                         </h2>
                         <p>
-                          영수증을 확인한 항목만 체크하세요. 확인한 금액만 포함됩니다. 주유·충전비는 중복
+                          영수증을 확인한 항목만 체크하세요. 확인한 금액만 포함됩니다. 자차에서 계산한 주유·충전비와 통행료는 중복
                           등록하지 마세요.
                         </p>
                         {trip.costs.map((c, i) => {
@@ -724,7 +727,10 @@ function Workspace() {
                           <div>
                             <b>{name(r.id)}</b>
                             <p>
-                              이동비 {won(r.travel)} · 사비 {won(r.personal)}
+                              {(r.fuel > 0 || r.toll !== undefined) && (
+                                <>연료·충전비 {won(r.fuel)} · {r.toll === undefined ? '통행료 미포함' : '통행료 ' + won(r.toll)} · </>
+                              )}
+                              사비 {won(r.personal)}
                             </p>
                             {trip.mode === 'split' && <p>분담금 {won(r.share)}</p>}
                           </div>

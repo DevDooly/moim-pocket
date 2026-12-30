@@ -41,7 +41,12 @@ const navigation = z.object({
     .array(
       z.object({
         result_code: z.number().int(),
-        summary: z.object({ distance: z.number().int().positive() }).optional(),
+        summary: z.object({
+          distance: z.number().int().positive(),
+          // A missing price is not a free road. Keep usable mileage even if
+          // Kakao could not price the route, and never substitute the taxi fare.
+          fare: z.object({ toll: z.number().int().min(0).max(999999999) }).optional().catch(undefined),
+        }).optional(),
       }),
     )
     .nonempty(),
@@ -115,7 +120,7 @@ export async function getRoadDistance(origin: string, destination: string, waypo
     throw new RoadError(422, label + ' 위치를 찾지 못했습니다. 주소를 확인하세요.');
   }
 
-  async function distance(points: string[], label: string) {
+  async function leg(points: string[], label: string) {
     const via = points.slice(1, -1);
     const data = navigation.safeParse(
       await request(directions, {
@@ -130,7 +135,7 @@ export async function getRoadDistance(origin: string, destination: string, waypo
     const route = data.data.routes[0];
     if (route.result_code !== 0) throw new RoadError(422, label + ' 자동차 경로를 찾지 못했습니다.');
     if (!route.summary) throw badResponse();
-    return route.summary.distance;
+    return { meters: route.summary.distance, toll: route.summary.fare?.toll ?? null };
   }
 
   const points = await Promise.all([
@@ -138,10 +143,13 @@ export async function getRoadDistance(origin: string, destination: string, waypo
     ...waypoints.map((w, i) => locate(addressBase(w) || w.trim(), i + 1 + '번째 경유지', true)),
     locate(addressBase(destination) || destination.trim(), '여행지', true),
   ]);
-  // One-way roads and turn restrictions can change the return distance.
-  const [outboundMeters, returnMeters] = await Promise.all([
-    distance(points, '가는 길'),
-    distance([...points].reverse(), '오는 길'),
+  // Both distance and tolls can differ on the return journey.
+  const [outbound, back] = await Promise.all([
+    leg(points, '가는 길'),
+    leg([...points].reverse(), '오는 길'),
   ]);
-  return { outboundMeters, returnMeters };
+  return {
+    outboundMeters: outbound.meters, returnMeters: back.meters,
+    outboundToll: outbound.toll, returnToll: back.toll,
+  };
 }

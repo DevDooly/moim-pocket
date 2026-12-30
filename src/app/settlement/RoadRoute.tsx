@@ -1,6 +1,6 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Route, X } from 'lucide-react';
-import { MAX_WAYPOINTS, roadKm, type Rider } from '@/lib/trip';
+import { MAX_WAYPOINTS, roadKm, roadToll, tollAmount, type Rider } from '@/lib/trip';
 import { RouteAddressSearch } from '@/components/HomeAddress';
 
 export type RoadRouteProps = {
@@ -18,6 +18,7 @@ export type RoadRouteProps = {
 };
 
 const km = (value: number) => value.toLocaleString('ko-KR', { maximumFractionDigits: 3 }) + ' km';
+const won = (value?: number | null) => value == null ? '미조회' : value.toLocaleString('ko-KR') + '원';
 
 export function RoadRoute({
   r,
@@ -36,6 +37,12 @@ export function RoadRoute({
   const stops = r.waypoints ?? [];
   const mapped = r.road ? roadKm(r.road) : 0;
   const manual = r.km > 0 && (!r.road || r.manualKm || r.km !== mapped);
+  const estimate = roadToll(r.road);
+  const actual = r.tollOverride !== undefined;
+  const toll = r.tollOverride ?? estimate;
+  // Allow the field to be emptied while typing without replacing an explicit 0.
+  const [blank, setBlank] = useState(false);
+  const [tollError, setTollError] = useState(false);
   const missing = !address.trim()
     ? '회원 정보에서 집 주소를 등록하세요.'
     : !destination.trim()
@@ -52,10 +59,10 @@ export function RoadRoute({
   }
 
   return (
-    <section aria-label={name + ' 왕복 주행거리'} className="road-route">
+    <section aria-label={name + ' 왕복 주행거리와 통행료'} className="road-route">
       <div className="flex flex-wrap justify-between gap-2 items-center">
         <strong className="flex items-center gap-1.5">
-          <Route size={17} aria-hidden /> 왕복 주행거리
+          <Route size={17} aria-hidden /> 왕복 주행거리와 통행료
         </strong>
         {r.km > 0 && <span className="badge">{manual ? '실거리 입력' : '카카오 경로'}</span>}
       </div>
@@ -145,7 +152,7 @@ export function RoadRoute({
                 disabled={!!missing || calculating}
                 onClick={onRoute}
               >
-                {calculating ? '경로 조회 중…' : r.road ? '경로 다시 계산' : '왕복 거리 계산'}
+                {calculating ? '경로 조회 중…' : r.road ? '경로 다시 계산' : '왕복 거리·통행료 계산'}
               </button>
             )}
           </div>
@@ -162,36 +169,100 @@ export function RoadRoute({
         {calculating && <p>가는 길과 오는 길을 조회하고 있습니다.</p>}
         {r.road && (
           <>
-            <p>
-              가는 길 {km(r.road.outboundMeters / 1000)} · 오는 길 {km(r.road.returnMeters / 1000)}
-            </p>
-            <strong>지도 왕복 {km(mapped)}</strong>
-            <p>카카오 자동차 추천 경로 · {new Date(r.road.calculatedAt).toLocaleString('ko-KR')} 조회</p>
+            <table className="route-estimate" aria-label={name + ' 카카오 경로별 거리와 통행료'}>
+              <thead>
+                <tr><th scope="col">구간</th><th scope="col">도로 거리</th><th scope="col">예상 통행료</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">가는 길</th>
+                  <td>{km(r.road.outboundMeters / 1000)}</td>
+                  <td>{won(r.road.outboundToll)}</td>
+                </tr>
+                <tr>
+                  <th scope="row">오는 길</th>
+                  <td>{km(r.road.returnMeters / 1000)}</td>
+                  <td>{won(r.road.returnToll)}</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr><th scope="row">지도 왕복</th><td>{km(mapped)}</td><td>{won(estimate)}</td></tr>
+              </tfoot>
+            </table>
+            <p>카카오 추천 경로 · 고속도로 등 유료도로 1종 승용차 기준 · {new Date(r.road.calculatedAt).toLocaleString('ko-KR')} 조회</p>
           </>
         )}
       </div>
       {locked ? (
-        <strong>정산 거리 {km(r.km)}</strong>
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          <strong>정산 거리 {km(r.km)}</strong>
+          <strong>왕복 통행료 {toll == null ? '기록 없음' : won(toll)}{actual && ' (직접 입력)'}</strong>
+        </div>
       ) : (
         <>
-          <label>
-            정산 거리 (km) · 실제 주행거리와 다르면 수정하세요
-            <input
-              type="number"
-              inputMode="decimal"
-              min="0"
-              max="50000"
-              step="any"
-              placeholder={configured ? '경로 조회 후 자동 입력' : '왕복 실거리'}
-              value={r.km || ''}
-              onChange={(e) => change({ km: +e.target.value, manualKm: +e.target.value > 0 })}
-            />
-          </label>
-          {r.road && (manual || !r.km) && (
-            <button type="button" onClick={() => change({ km: mapped, manualKm: false })}>
-              지도 거리 {km(mapped)}로 복원
-            </button>
+          <div className="trip-fields">
+            <div>
+              <label>
+                정산 거리 (km)
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  max="50000"
+                  step="any"
+                  placeholder={configured ? '경로 조회 후 자동 입력' : '왕복 실거리'}
+                  value={r.km || ''}
+                  onChange={(e) => change({ km: +e.target.value, manualKm: +e.target.value > 0 })}
+                />
+              </label>
+              {r.road && (manual || !r.km) && (
+                <button className="mt-1" type="button" onClick={() => change({ km: mapped, manualKm: false })}>
+                  지도 거리 {km(mapped)}로 복원
+                </button>
+              )}
+            </div>
+            <div>
+              <label>
+                왕복 통행료 (원){actual && ' · 직접 입력'}
+                <input
+                  aria-label={name + ' 왕복 통행료 (원)'}
+                  type="number"
+                  min="0"
+                  max="999999999"
+                  step="1"
+                  inputMode="numeric"
+                  placeholder={calculating ? '조회 중…' : '실제 납부액'}
+                  value={blank ? '' : toll ?? ''}
+                  onFocus={e => e.currentTarget.select()}
+                  onBlur={() => setBlank(false)}
+                  onChange={e => {
+                    const value = e.currentTarget.value;
+                    const amount = value === '' ? undefined : Number(value);
+                    const invalid = amount !== undefined && !tollAmount.safeParse(amount).success;
+                    setTollError(invalid);
+                    if (invalid) return;
+                    setBlank(value === '');
+                    change({ tollOverride: amount });
+                  }}
+                />
+              </label>
+              {tollError && <div role="alert" className="text-xs text-rose-700">입력한 금액을 적용하지 않았습니다. 0원 이상 999,999,999원 이하의 정수를 입력하세요.</div>}
+              {actual && estimate !== undefined && (
+                <button className="mt-1" type="button" onClick={() => {
+                  setTollError(false);
+                  change({ tollOverride: undefined });
+                }}>
+                  지도 통행료 {won(estimate)}으로 복원
+                </button>
+              )}
+            </div>
+          </div>
+          {!calculating && r.road && estimate === undefined && !actual && (
+            <div role="status" className="text-xs font-semibold text-amber-900">
+              왕복 통행료를 확인하지 못했습니다. 경로를 다시 계산하거나 실제 납부액을 입력하세요.
+            </div>
           )}
+          <p>실제 주행거리와 왕복 납부액으로 수정할 수 있습니다. 통행료를 면제받았다면 0원을 입력하세요.</p>
         </>
       )}
     </section>

@@ -25,13 +25,15 @@ const point = (x, kind = 'ROAD_ADDR') =>
     meta: { total_count: 1 },
     documents: [{ x: String(x), y: '37', address_type: kind }],
   });
-const ok = (distance) => Response.json({ routes: [{ result_code: 0, summary: { distance } }] });
+const ok = (distance, toll = 0) => Response.json({
+  routes: [{ result_code: 0, summary: { distance, fare: { toll, taxi: 123400 } } }],
+});
 const empty = () => Response.json({ meta: { total_count: 0 }, documents: [] });
 const hasStatus = (code) => (e) => e instanceof RoadError && e.status === code;
 
-test('도로명과 지번을 우선하고 두 방향의 경유 순서와 도로 거리를 구분한다', async (t) => {
+test('두 방향의 경유 순서, 거리와 통행료를 같은 길찾기 응답에서 각각 읽는다', async (t) => {
   const calls = fixture(t, (path, params) => {
-    if (path === '/v1/directions') return ok(params.get('origin') === '127,37' ? 17024 : 18082);
+    if (path === '/v1/directions') return params.get('origin') === '127,37' ? ok(17024, 7900) : ok(18082, 8500);
     if (path.endsWith('keyword.json')) return point(128);
     switch (params.get('query')) {
       case '가상시 모임로123번길 1-2':
@@ -46,7 +48,7 @@ test('도로명과 지번을 우선하고 두 방향의 경유 순서와 도로 
   });
   const stops = ['가상 휴게소', '가상시 두번째길 3'];
   const result = await getRoadDistance(origin, dest, stops);
-  assert.deepEqual(result, { outboundMeters: 17024, returnMeters: 18082 });
+  assert.deepEqual(result, { outboundMeters: 17024, returnMeters: 18082, outboundToll: 7900, returnToll: 8500 });
   assert.deepEqual(stops, ['가상 휴게소', '가상시 두번째길 3']);
   for (const { url, init } of calls) {
     assert.equal(init.headers.Authorization, 'KakaoAK test-only-key');
@@ -80,9 +82,25 @@ test('상세 주소를 제거하며 경유지가 없으면 경유지 파라미�
   const calls = fixture(t, (path, params) =>
     path === '/v1/directions' ? ok(1000) : point(params.get('query') === dest ? 128 : 127),
   );
-  await getRoadDistance('가상시 일동 25-1 107동 1401호 (아파트)', dest);
+  const route = await getRoadDistance('가상시 일동 25-1 107동 1401호 (아파트)', dest);
+  assert.equal(route.outboundToll, 0);
+  assert.equal(route.returnToll, 0);
   assert.equal(calls[0].url.searchParams.get('query'), '가상시 일동 25-1');
   assert.ok(calls.every((c) => !c.url.searchParams.has('waypoints')));
+});
+
+test('누락·비정상 통행료를 무료로 간주하지 않고 반대 방향 요금과 거리를 유지한다', async t => {
+  let fare;
+  fixture(t, (path, params) => {
+    if (path !== '/v1/directions') return point(params.get('query') === dest ? 128 : 127);
+    return params.get('origin') === '127,37' ? ok(15100, 3500) :
+      Response.json({ routes: [{ result_code: 0, summary: { distance: 12300, fare } }] });
+  });
+  for (fare of [undefined, null, { taxi: 9000 }, { toll: -1 }, { toll: '0' }, { toll: 23.5 }]) {
+    assert.deepEqual(await getRoadDistance(origin, dest), {
+      outboundMeters: 15100, returnMeters: 12300, outboundToll: 3500, returnToll: null,
+    });
+  }
 });
 
 test('키 미설정, 불완전한 집 주소, 경유지 초과 시 요청을 보내지 않는다', async (t) => {
