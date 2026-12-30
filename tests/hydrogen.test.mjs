@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { hydrogenPrices, hydrogenUrl, parseHydrogen } from '../src/lib/hydrogen.ts';
 import {
-  applyPendingRates, drivingCosts, fuelPrice, hydrogenQuote, needsFuelPrice, problem, rider,
+  applyPendingRates, drivingCosts, fuelPrice, needsFuelPrice, problem, rider,
   summarize, tollPlan, tripSchema, withRoad,
 } from '../src/lib/trip.ts';
 import { catalog, transportChange, vehicleGroups, vehicleValue } from '../src/lib/vehicles.ts';
@@ -32,27 +32,24 @@ const model = models.find(v => v.efficiency === 95.1);
 function driver(prices, spec = model) {
   const initial = rider('example');
   const change = transportChange(initial, '자차', vehicleValue(spec, spec.year || spec.release),
-    (fuel, tier) => fuelPrice(prices, fuel, tier));
+    fuel => fuelPrice(prices, fuel));
   return withRoad({ ...initial, ...change, profileHipass: true }, road);
 }
 function trip(row, locked = false) {
   return { destination: '대전시청', mode: 'fund', riders: [row], costs: [], tollPlan: plan, locked, paid: [] };
 }
 
-test('전국 평균과 충전소별 원/kg을 구분하고 한국 조회 시각을 기록한다', () => {
+test('수소는 전국 평균과 한국 조회 시각만 반환하고 지역 평균과 개별 충전소는 제외한다', () => {
   assert.deepEqual(info, {
     average: 10634, checkedAt: '2026-11-02 00:06',
-    stations: [
-      { name: '가상 충전소', address: '서울 테스트로 11500', rate: 9950 },
-      { name: '공원 & 광장', address: '경기 광장로 5', rate: 11200 },
-    ],
   });
-  for (const price of ['0', '12,34', '12,000.50', '1,000,000', '', '-9,500']) {
+  assert.equal(parseHydrogen(listing.replace('9,950', '0').replace('11200원', '문의')).average, 10634);
+  assert.equal(parseHydrogen(listing.split('<tbody')[0] + '</table>').average, 10634);
+  for (const price of ['0', '0001', '12,34', '12,000.50', '1,000,000', '', '-9,500']) {
     assert.equal(parseHydrogen(listing.replace('10,634', price)), undefined, price);
   }
   for (const page of ['', listing.replace('전국 평균', '지역 평균'), listing.replace('수소충전소', '주유소'),
-    listing.replace('판매가격', '수소잔량'), listing.replace('판매가격', '판매가격(원/L)'),
-    listing.replace('9,950', '0').replace('11200원', '문의')]) {
+    listing.replace('판매가격', '수소잔량'), listing.replace('판매가격', '판매가격(원/L)')]) {
     assert.equal(parseHydrogen(page), undefined);
   }
   assert.equal(parseHydrogen(listing.replace('판매가격', '판매가격(원 / kg)')).average, 10634);
@@ -69,7 +66,7 @@ test('조회 실패는 임의 단가로 대체하지 않고 검증된 수소 가
   });
   for (let i = 0; i < 3; i++) assert.equal(await hydrogenPrices(), undefined);
   assert.equal((await hydrogenPrices()).average, 10634);
-  assert.equal((await hydrogenPrices()).stations.length, 2);
+  assert.deepEqual(Object.keys(await hydrogenPrices()).sort(), ['average', 'checkedAt']);
   assert.equal(calls, 4);
 });
 
@@ -89,10 +86,8 @@ test('넥쏘 개별 사양과 연비 묶음에 km/kg과 전국 평균을 적용�
   }
 });
 
-test('충전소 판매가, 수기 단가와 실제 거리는 경로 재조회 후에도 유지되고 정산·송금에 포함된다', () => {
-  const station = hydrogenQuote(info, info.stations[0]);
-  assert.equal(station.rate, 9950);
-  assert.match(station.source, /가상 충전소/);
+test('기존에 저장한 충전소 판매가, 수기 단가와 실제 거리는 경로 재조회 후에도 유지된다', () => {
+  const station = { rate: 9950, source: '수소유통정보시스템 · 가상 충전소 · 2026-11-02 00:06 조회' };
   for (const quote of [station, { rate: 11350, source: '직접 입력' }]) {
     const row = withRoad({ ...driver(rates), ...quote, km: 300, manualKm: true }, { ...road, outboundMeters: 190000 });
     const saved = tripSchema.parse(trip(row, true));

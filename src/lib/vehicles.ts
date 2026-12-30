@@ -265,7 +265,7 @@ export function transportChange(
   r: Rider,
   mode: Rider['mode'],
   vehicle: string | undefined,
-  quote: (fuel: Rider['fuel'], tier: number) => Pick<Rider, 'rate' | 'source' | 'ratePending'>,
+  quote: (fuel: Rider['fuel']) => Pick<Rider, 'rate' | 'source' | 'ratePending'>,
 ): Partial<Rider> {
   const model = vehicle?.trim();
   const configured = r.model || r.efficiency || r.rate || r.source || r.fuel !== '보통휘발유';
@@ -273,8 +273,8 @@ export function transportChange(
   const preset = vehiclePreset(model);
   if (!preset) {
     const fuel = profileEcoFuel(model);
-    return fuel ? { mode, model, fuel, ...quote(fuel, r.tier) } : { mode, model };
+    return fuel ? { mode, model, fuel, ...quote(fuel) } : { mode, model };
   }
   const [, fuel, efficiency] = preset;
-  return { mode, model, fuel, efficiency, ...quote(fuel, r.tier) };
+  return { mode, model, fuel, efficiency, ...quote(fuel) };
 }

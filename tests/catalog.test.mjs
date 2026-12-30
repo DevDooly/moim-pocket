@@ -154,9 +154,8 @@ test('전기·LPG·수소 자차에 알맞은 단위와 단가를 적용하고, 
     const spec = catalog.find(v => v.fuel === fuel);
     const value = vehicleValue(spec, spec.year);
     const base = rider('a');
-    const patch = transportChange(base, '자차', value, (selected, tier) => {
+    const patch = transportChange(base, '자차', value, (selected) => {
       assert.equal(selected, fuel);
-      assert.equal(tier, base.tier);
       return { rate, source: '테스트' };
     });
     const row = { ...base, ...patch, km: 125 };

@@ -86,19 +86,45 @@
   background: #143443;
   color: white;
 }
-.trips .hydrogen-actions button {
-  padding: 10px;
-  font-size: 12px;
+.trips .fuel-price {
+  padding: 0 12px;
+  border-radius: 12px;
+  background: #f1f7f6;
+  font-size: 13px;
+  color: #234a47;
 }
-.trips button.station-option {
-  display: flex;
+.trips .fuel-price summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  width: 100%;
-  text-align: left;
-  background: white;
-  border: 1px solid #d2e5e1;
+  word-break: keep-all;
+  padding: 12px 0;
+  cursor: pointer;
+  font-weight: 700;
+}
+.trips .fuel-price summary::-webkit-details-marker {
+  display: none;
+}
+.trips .fuel-price .price-action {
+  white-space: nowrap;
+  color: #086c69;
+}
+.trips .price-action::after {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 2px 3px 7px;
+  border-right: 2px solid;
+  border-bottom: 2px solid;
+  transform: rotate(45deg);
+}
+.trips .fuel-price[open] .price-action::after {
+  transform: translateY(3px) rotate(225deg);
+}
+.trips .fuel-price[open] {
+  padding-bottom: 12px;
 }
 .trips button.remove {
   color: #ac3d3d;

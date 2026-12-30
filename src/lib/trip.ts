@@ -1,9 +1,8 @@
 import { z } from 'zod';
-import type { HydrogenPrices, HydrogenStation } from './hydrogen';
+import type { HydrogenPrices } from './hydrogen';
 
 export const fuels = ['보통휘발유', '경유', '전기', 'LPG', '수소'] as const;
 export const modes = ['미정', '자차', '동승', '기차', '버스', '비행기', '렌터카', '기타'] as const;
-export const tiers = ['30 미만', '30~50', '50~100', '100~200', '200 이상'];
 export const oilUrl = 'https://www.opinet.co.kr/user/dopttot/doptTotSelect.do';
 export const evUrl = 'https://www.korea.kr/multi/visualNewsView.do?newsId=148967839';
 export type Rates = {
@@ -98,6 +97,7 @@ export const tripSchema = z.object({
         profileHipass: z.boolean().optional(),
         noEcoDiscount: z.boolean().optional(),
         efficiency: z.number().min(0).max(200),
+        // Preserve earlier settlements' charging tier. New quotes use the mean.
         tier: z.number().int().min(0).max(4),
         rate: z.number().min(0).max(99999),
         source: short,
@@ -244,23 +244,22 @@ export function rider(memberId: string): Rider {
   };
 }
 
-export function hydrogenQuote(prices: HydrogenPrices, station?: HydrogenStation) {
-  return {
-    rate: station?.rate ?? prices.average,
-    source: '수소유통정보시스템 · ' + (station?.name ?? '전국 평균') + ' · ' + prices.checkedAt + ' 조회',
-  };
-}
-
-export function fuelPrice(rates: Rates | null, fuel: Rider['fuel'], tier: number) {
+export function fuelPrice(rates: Rates | null, fuel: Rider['fuel']) {
   if (!rates) return { rate: 0, source: '', ratePending: true };
-  if (fuel === '수소') return rates.hydrogen ? hydrogenQuote(rates.hydrogen) : { rate: 0, source: '' };
-  if (fuel === 'LPG') return { rate: rates.lpg || 0, source: rates.lpg ? '오피넷 ' + rates.lpgDate : '' };
-  const electric = fuel === '전기';
-  const rate = (electric ? rates.electric[tier] : rates.oil[fuels.indexOf(fuel)]) || 0;
-  const source = !rate ? '' : electric
-    ? '공공요금 2026.08 시행' + (rates.online ? '' : ' (저장본)')
-    : '오피넷 ' + rates.date;
-  return { rate, source };
+  if (fuel === '수소') return rates.hydrogen ? {
+    rate: rates.hydrogen.average,
+    source: '수소유통정보시스템 · 전국 평균 · ' + rates.hydrogen.checkedAt + ' 조회',
+  } : { rate: 0, source: '' };
+  if (fuel === '전기') {
+    const bands = rates.electric;
+    if (bands.length !== 5 || !bands.every(n => Number.isFinite(n) && n > 0)) return { rate: 0, source: '' };
+    // Each public tariff has the same weight, regardless of the driver's charger.
+    const rate = Math.round(bands.reduce((sum, n) => sum + n, 0) * 100 / bands.length) / 100;
+    return { rate, source: '공공 충전요금 5개 구간 평균' + (rates.online ? '' : ' (저장본)') };
+  }
+  const rate = (fuel === 'LPG' ? rates.lpg : rates.oil[fuels.indexOf(fuel)]) || 0;
+  const date = fuel === 'LPG' ? rates.lpgDate : rates.date;
+  return { rate, source: rate ? ('오피넷 전국 평균 ' + (date || '')).trim() : '' };
 }
 
 export function needsFuelPrice(r: Rider, rates: Rates | null) {
@@ -275,7 +274,7 @@ export function applyPendingRates(trip: Trip, rates: Rates): Trip {
     if (!needsFuelPrice(r, rates)) return r;
     const { ratePending: _, ...row } = r;
     if (row.source || row.rate) return row;
-    return { ...row, ...fuelPrice(rates, row.fuel, row.tier) };
+    return { ...row, ...fuelPrice(rates, row.fuel) };
   });
   return { ...trip, riders };
 }

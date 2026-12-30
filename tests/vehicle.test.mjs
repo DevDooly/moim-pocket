@@ -8,9 +8,8 @@ const noQuote = () => assert.fail('단가를 다시 적용하면 안 됩니다.'
 test('등록 차량과 같은 사양이면 자차 선택 시 연료, 효율, 단가를 함께 적용한다', () => {
   const r = rider('one');
   for (const [model, fuel, efficiency] of cars) {
-    const price = (selected, tier) => {
+    const price = (selected) => {
       assert.equal(selected, fuel);
-      assert.equal(tier, r.tier);
       return { rate: 300, source: '테스트' };
     };
     const patch = transportChange(r, '자차', model, price);
