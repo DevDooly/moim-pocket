@@ -143,6 +143,34 @@
 .trips .road-route button.stop-action {
   padding: 10px;
 }
+.trips .toll-discount {
+  display: grid;
+  gap: 4px;
+  background: #e2f5ef;
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: #105f55;
+  font-size: 13px;
+  margin-bottom: 8px;
+  word-break: keep-all;
+}
+.trips .toll-discount :is(label, p) {
+  color: #315c59;
+}
+.trips .toll-discount label {
+  cursor: pointer;
+  padding: 4px 0;
+}
+.trips .toll-discount .toll-warning {
+  color: #8b410f;
+  font-weight: 700;
+}
+.trips .route-estimate s {
+  display: block;
+  color: #617082;
+  font-weight: 400;
+  font-size: 11px;
+}
 .trips .route-estimate {
   width: 100%;
   margin-bottom: 6px;

@@ -20,7 +20,7 @@ export function Travel({
   const price = (fuel: Rider['fuel'], tier: number) => fuelPrice(rates, fuel, tier);
   const quote = price(r.fuel, r.tier);
   const waiting = r.ratePending ? '단가 조회 중…' : routing.calculating ? '경로 조회 중…' : '';
-  const costs = drivingCosts(r);
+  const costs = drivingCosts(r, routing.plan);
   const fuelLabel = ev ? '충전비' : '연료비';
   return (
     <div className="trip-line">
@@ -44,7 +44,8 @@ export function Travel({
           <VehicleSelect initial={r.model} onSelect={(model) => {
             const c = vehiclePreset(model);
             if (c) change({ model, fuel: c[1], efficiency: c[2], ...price(c[1], r.tier) });
-            else if (preset || !model) change({ model, efficiency: 0, ratePending: false });
+            else if (!model) change({ model, fuel: '보통휘발유', efficiency: 0, rate: 0, source: '', ratePending: false });
+            else if (preset) change({ model, efficiency: 0, ratePending: false });
             else change({ model });
           }} />
           {plugIn && <p>플러그인 하이브리드입니다. 휘발유 유지 모드와 전기 소모 모드 중 정산에 사용할 에너지원을 선택하세요.</p>}

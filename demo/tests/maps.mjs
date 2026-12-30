@@ -1,6 +1,7 @@
 // Opt-in check. Uses real Kakao requests and only the public demo fixtures.
 // Never post profile, event or accounting changes, even on the local preview.
 import assert from 'node:assert/strict';
+import { tollEstimate, tollPlan } from '../../src/lib/trip.ts';
 
 const target = process.argv[2];
 assert.ok(target === '--public-demo' || /^\d{1,5}$/.test(target), 'Pass a preview port or --public-demo');
@@ -64,6 +65,30 @@ try {
   const fares = [highway.outboundToll, highway.returnToll];
   assert.ok(fares.every(t => Number.isInteger(t) && t >= 0));
   console.log('대전시청 ↔ 서울숲 통행료', fares[0], '+', fares[1], '=', fares[0] + fares[1], '원');
+  const quote = async tollClass => (await api('settlement/road', {
+    ...route, memberId: demoC.id, originTag: demoC.originTag, tollClass,
+  })).road;
+  const light = await quote('light');
+  assert.equal(light.tollClass, 'light');
+  assert.ok([light.outboundToll, light.returnToll].every(t => Number.isInteger(t) && t >= 0));
+  console.log('카카오 경차', light.outboundToll, '+', light.returnToll, '원');
+  const eco = await quote('eco');
+  assert.equal(eco.tollClass, 'eco');
+  for (const [toll, portion] of [[eco.outboundToll, eco.outboundExpressway], [eco.returnToll, eco.returnExpressway]]) {
+    assert.ok(Number.isInteger(toll) && Number.isInteger(portion) && portion >= 0 && portion <= toll);
+  }
+  assert.ok(!('sections' in eco || 'guides' in eco));
+  const plan = tollPlan({ startAt: '2026-07-01' });
+  const { total, saving } = tollEstimate({ road: eco }, plan);
+  assert.equal(total + saving, eco.outboundToll + eco.returnToll);
+  console.log('전기차 2026년 고속도로 구간', eco.outboundExpressway + eco.returnExpressway,
+    '원 · 할인', saving, '원 · 합계', total, '원');
+  const demoB = people.find(p => p.id === 'demo-member-b');
+  if (demoB?.contact?.address === '인천광역시 남동구 정각로 29' && demoB.contact.vehicle?.endsWith('[KEA:441157719]')) {
+    const { road } = await api('settlement/road', { ...route, memberId: demoB.id, originTag: demoB.originTag });
+    assert.equal(road.tollClass, 'eco');
+    console.log('PASS · 회원 B에 등록된 테슬라 전기차 판별');
+  }
   const prices = await api('settlement/prices');
   console.log('단가 항목 수', { oil: prices.oil.length, electric: prices.electric.length, lpg: !!prices.lpg });
   const catalog = await api('recommend/tour');

@@ -14,12 +14,15 @@ export const MAX_WAYPOINTS = 5;
 const place = z.string().trim().max(250);
 const originTag = z.string().length(64);
 const waypoints = z.array(place.min(1)).max(MAX_WAYPOINTS);
+export const tollClass = z.enum(['standard', 'light', 'eco']);
+export type TollClass = z.infer<typeof tollClass>;
 export const roadRequest = z
   .object({
     memberId: id,
     originTag,
     destination: place.min(1),
     waypoints,
+    tollClass: tollClass.optional(),
   })
   .strict();
 export const tollAmount = z.number().int().min(0).max(999999999);
@@ -30,6 +33,11 @@ export const roadSchema = z.object({
   // unknown toll (null), as distinct from a confirmed free route (0).
   outboundToll: tollAmount.nullish(),
   returnToll: tollAmount.nullish(),
+  // Kakao light-car fares are already reduced. For EVs only the identified
+  // expressway portion of the normal fare is eligible for a further reduction.
+  tollClass: tollClass.optional(),
+  outboundExpressway: tollAmount.nullish(),
+  returnExpressway: tollAmount.nullish(),
   calculatedAt: z.string().datetime(),
   originTag,
 });
@@ -53,8 +61,16 @@ export const profile = z.object({
   version: z.number().int().nonnegative(),
 });
 export type Profile = z.infer<typeof profile>;
+const tollDay = z.object({
+  date: z.string().regex(/^\d{4}-\d\d-\d\d$/),
+  percent: z.number().int().min(0).max(50),
+});
+const tollPlanSchema = z.object({ outbound: tollDay, returning: tollDay });
+export type TollPlan = z.infer<typeof tollPlanSchema>;
 export const tripSchema = z.object({
   destination: place,
+  // Keep the original rates when the dates of a settled event change.
+  tollPlan: tollPlanSchema.optional(),
   // Keep the basis of completed transfers visible if the schedule changes later.
   paidDestination: place.optional(),
   mode: z.enum(['fund', 'split']),
@@ -73,6 +89,7 @@ export const tripSchema = z.object({
         // Actual round-trip payment, including a possible exemption (0).
         // Omit to follow the map estimate, including after recalculation.
         tollOverride: tollAmount.optional(),
+        noEcoDiscount: z.boolean().optional(),
         efficiency: z.number().min(0).max(200),
         tier: z.number().int().min(0).max(4),
         rate: z.number().min(0).max(99999),
@@ -103,6 +120,7 @@ export type TravelEvent = {
   id: string;
   title: string;
   startAt: string;
+  endAt?: string | null;
   location: string | null;
   address?: string | null;
   rsvps: { memberId: string }[];
@@ -125,6 +143,35 @@ export function roadKm(road: Road) {
 export function roadToll(road?: Road) {
   if (road?.outboundToll == null || road.returnToll == null) return undefined;
   return road.outboundToll + road.returnToll;
+}
+
+// 유료도로법 시행령 제8조. Use the trip dates in Korea, never the time
+// the treasurer opens the settlement, nor the model year of the car.
+export function tollPlan(event: { startAt: string | Date; endAt?: string | Date | null }): TollPlan {
+  function day(when: string | Date) {
+    const date = new Date(new Date(when).getTime() + 9 * 3600000).toISOString().slice(0, 10);
+    const percent = date < '2017-09-18' || date >= '2028-01-01' ? 0
+      : date < '2025-01-01' ? 50 : date < '2026-01-01' ? 40 : date < '2027-01-01' ? 30 : 20;
+    return { date, percent };
+  }
+  return { outbound: day(event.startAt), returning: day(event.endAt || event.startAt) };
+}
+
+export function tollEstimate(r: Rider, plan?: TollPlan) {
+  const { road } = r;
+  const eco = road?.tollClass === 'eco' && !r.noEcoDiscount;
+  function leg(fare?: number | null, highway?: number | null, day?: TollPlan['outbound']) {
+    const percent = eco ? day?.percent ?? 0 : 0;
+    const unknown = !!(fare && percent && (highway == null || highway > fare));
+    // Electronic payments are collected in units of 10 won, separately per leg.
+    const saving = !highway || !fare || !percent || unknown ? 0
+      : Math.max(0, highway - Math.round(highway * (100 - percent) / 1000) * 10);
+    return { amount: fare == null ? undefined : fare - saving, saving, unknown };
+  }
+  const out = leg(road?.outboundToll, road?.outboundExpressway, plan?.outbound);
+  const back = leg(road?.returnToll, road?.returnExpressway, plan?.returning);
+  const total = out.amount == null || back.amount == null ? undefined : out.amount + back.amount;
+  return { out, back, total, saving: out.saving + back.saving, unknown: out.unknown || back.unknown };
 }
 
 function hasActual(r: Rider) {
@@ -208,15 +255,15 @@ export function applyPendingRates(trip: Trip, rates: Rates): Trip {
   return { ...trip, riders };
 }
 
-export function drivingCosts(r: Rider) {
+export function drivingCosts(r: Rider, plan?: TollPlan) {
   const driving = r.mode === '자차';
   const fuel = driving && r.efficiency > 0 ? Math.round((r.km * r.rate) / r.efficiency) : 0;
-  const toll = driving ? (r.tollOverride ?? roadToll(r.road)) : undefined;
+  const toll = driving ? (r.tollOverride ?? tollEstimate(r, plan).total) : undefined;
   return { fuel, toll, travel: fuel + (toll ?? 0) };
 }
 
-export function drive(r: Rider) {
-  return drivingCosts(r).travel;
+export function drive(r: Rider, plan?: TollPlan) {
+  return drivingCosts(r, plan).travel;
 }
 
 export function summarize(t: Trip) {
@@ -224,7 +271,7 @@ export function summarize(t: Trip) {
     const personal = t.costs
       .filter((c) => c.checked && c.memberId === r.memberId)
       .reduce((a, c) => a + c.amount, 0);
-    const costs = drivingCosts(r);
+    const costs = drivingCosts(r, t.tollPlan);
     return { id: r.memberId, ...costs, personal, amount: personal + costs.travel, share: 0 };
   });
   const total = rows.reduce((a, b) => a + b.amount, 0);
@@ -255,6 +302,10 @@ export function summarize(t: Trip) {
 }
 
 export function problem(t: Trip) {
+  if (t.riders.some(({ road }) => road && (
+    (road.outboundExpressway != null && (road.outboundToll == null || road.outboundExpressway > road.outboundToll)) ||
+    (road.returnExpressway != null && (road.returnToll == null || road.returnExpressway > road.returnToll))
+  ))) return '고속도로 통행료를 다시 조회하세요.';
   if (t.riders.some((r) => r.road && (!(t.paidDestination ?? t.destination) || (!r.manualKm && r.km !== roadKm(r.road))))) {
     return '여행지와 왕복 거리를 다시 확인하세요.';
   }

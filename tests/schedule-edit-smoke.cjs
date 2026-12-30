@@ -125,6 +125,9 @@ async function main() {
 
   const directory = await admin.get('settlement');
   assert(find(directory)?.address === edited.address && !find(directory).settlement, 'Missing public destination');
+  const { tollPlan, summarize } = await import('../src/lib/trip.ts');
+  assert.equal(find(directory).endAt, edited.endAt);
+  assert.equal(find(await admin.get('settlement?view=schedule')).endAt, edited.endAt);
   function trip(destination) {
     const riders = [driver, manual].map(memberId => {
       const originTag = directory.people.find(p => p.id === memberId)?.originTag;
@@ -155,7 +158,20 @@ async function main() {
   const invalid = trip(edited.address);
   invalid.riders[0].tollOverride = -50;
   await change('save', 0, { expectedDestination: edited.address, trip: invalid }, 400);
-  const locked = await change('save', 0, { expectedDestination: edited.address, trip: trip(edited.address) });
+  const electric = trip(edited.address);
+  Object.assign(electric.riders[0], { fuel: '전기', model: 'QA EV' });
+  Object.assign(electric.riders[0].road, { tollClass: 'eco', outboundExpressway: 800, returnExpressway: 1500 });
+  electric.tollPlan = tollPlan(edited);
+  const wrongRate = structuredClone(electric);
+  wrongRate.tollPlan.returning.percent = 9;
+  await change('save', 0, { trip: wrongRate }, 409);
+  const wrongClass = structuredClone(electric);
+  wrongClass.riders[0].model = '기아 레이 EV';
+  await change('save', 0, { trip: wrongClass }, 409);
+  const locked = await change('save', 0, { expectedDestination: edited.address, trip: electric });
+  assert.deepEqual(locked.data.tollPlan, electric.tollPlan);
+  assert.deepEqual(summarize((await settlement()).data), summarize(electric));
+  console.log('PASS EV toll basis, class mismatch, stale discounts and locked settlement totals');
   assert.equal(locked.data.riders[1].tollOverride, 0);
   assert.equal(locked.data.riders[0].road.outboundToll, 1200);
   assert.equal(locked.data.riders[0].road.returnToll, 1500);

@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { isAdmin, forbidden } from '@/lib/admin';
 import { prisma } from '@/lib/prisma';
-import { eventDestination, moveTrip, profile, tripSchema, problem } from '@/lib/trip';
+import { eventDestination, moveTrip, profile, tripSchema, problem, tollPlan } from '@/lib/trip';
+import { vehicleTollClass } from '@/lib/vehicles';
 import { homeTag } from '@/lib/road-origin';
 import { roadsEnabled } from '@/lib/travel-services';
 
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest) {
     const events = await prisma.event.findMany({
       orderBy: { startAt: 'desc' },
       select: {
-        id: true, title: true, startAt: true, location: true, address: true,
+        id: true, title: true, startAt: true, endAt: true, location: true, address: true,
         settlement: { select: { version: true } },
       },
     });
@@ -37,6 +38,7 @@ export async function GET(req: NextRequest) {
         id: true,
         title: true,
         startAt: true,
+        endAt: true,
         location: true,
         address: true,
         rsvps: {
@@ -124,12 +126,22 @@ async function save(req: NextRequest, tx: Prisma.TransactionClient, cmd: z.infer
   let data;
   if (cmd.action === 'save') {
     if (saved?.locked || cmd.trip.paid.length || cmd.trip.paidDestination !== undefined) return conflict();
-    if (!old) {
-      const event = await tx.event.findUnique({ where: { id: eventId }, select: { address: true, location: true } });
-      if (!event || (cmd.expectedDestination !== undefined && cmd.expectedDestination !== eventDestination(event)))
-        return conflict();
-    }
     data = cmd.trip;
+    const eco = data.riders.some(r => r.mode === '자차' && r.road?.tollClass === 'eco');
+    if (!old || eco) {
+      const event = await tx.event.findUnique({
+        where: { id: eventId }, select: { address: true, location: true, startAt: true, endAt: true },
+      });
+      if (!event || (!old && cmd.expectedDestination !== undefined && cmd.expectedDestination !== eventDestination(event)))
+        return conflict();
+      if (eco) {
+        const plan = tollPlan(event);
+        if (JSON.stringify(data.tollPlan) !== JSON.stringify(plan))
+          return response({ error: '여행 날짜나 통행료 할인율이 변경되었습니다. 새로고침 후 확인하세요.' }, 409);
+        data.tollPlan = plan;
+      }
+    }
+    if (!eco) delete data.tollPlan;
     const previous = new Map(saved?.riders.map((r) => [r.memberId, r]));
     const requested = data.riders.map((r) => r.memberId);
     const members = await tx.member.findMany({
@@ -146,6 +158,10 @@ async function save(req: NextRequest, tx: Prisma.TransactionClient, cmd: z.infer
     ))
       return response({ error: '참석자 목록을 확인하세요.' }, 400);
     const byId = new Map(members.map((m) => [m.id, m]));
+    if (data.riders.some(r => r.mode === '자차' && r.road && byId.get(r.memberId)?.role !== 'DELETED' &&
+      (r.road.tollClass ?? 'standard') !== vehicleTollClass(r))) {
+      return response({ error: '차종이 변경되었습니다. 왕복 거리와 통행료를 다시 조회하세요.' }, 409);
+    }
     if (data.riders.some((r) => {
       if (!r.road) return false;
       const member = byId.get(r.memberId)!;

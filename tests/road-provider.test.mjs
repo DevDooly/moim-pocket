@@ -31,6 +31,89 @@ const ok = (distance, toll = 0) => Response.json({
 const empty = () => Response.json({ meta: { total_count: 0 }, documents: [] });
 const hasStatus = (code) => (e) => e instanceof RoadError && e.status === code;
 
+test('경차는 두 방향 모두 카카오 6종으로 조회하며 이미 받은 할인액을 다시 할인하지 않는다', async t => {
+  const calls = fixture(t, (path, p) => path === '/v1/directions'
+    ? ok(35000, p.get('origin') === '127,37' ? 3950 : 4250)
+    : point(p.get('query') === dest ? 128 : 127));
+  const result = await getRoadDistance(origin, dest, [], 'light');
+  assert.equal(result.tollClass, 'light');
+  assert.equal(result.outboundToll + result.returnToll, 8200);
+  const nav = calls.filter(c => c.url.pathname === '/v1/directions');
+  assert.equal(nav.length, 2);
+  assert.ok(nav.every(c => c.url.searchParams.get('car_type') === '6' &&
+    c.url.searchParams.get('summary') === 'true'));
+});
+
+function detailed(toll, steps) {
+  const roads = steps.map(([, , name]) => ({ name }));
+  const guides = steps.map(([type, name], i) => ({ type, name, x: 127 + i / 10, y: 37, road_index: i }));
+  return Response.json({ routes: [{ result_code: 0, summary: { distance: 31000, fare: { toll } },
+    sections: [{ roads, guides }] }] });
+}
+const start = [100, '출발지', '시청로'], end = [101, '목적지', '정산로'];
+const local = [84, '도시TG', '도시고속화도로'], express = [84, '서울TG', '경부고속도로'];
+
+test('전기차는 일반 도심 유료도로와 고속도로 요금을 분리하고 안내·좌표를 반환하지 않는다', async t => {
+  const calls = fixture(t, (path, p) => {
+    if (path !== '/v1/directions') return point(p.get('query') === dest ? 128 : 127);
+    return p.get('origin') === '127,37' ? detailed(800, [start, local, end])
+      : detailed(6400, [start, express, end]);
+  });
+  const result = await getRoadDistance(origin, dest, [], 'eco');
+  assert.deepEqual(result, { tollClass: 'eco', outboundMeters: 31000, returnMeters: 31000,
+    outboundToll: 800, returnToll: 6400, outboundExpressway: 0, returnExpressway: 6400 });
+  assert.equal(calls.length, 4);
+});
+
+test('혼합 경로는 요금소가 일치하는 경우에만 분리하며 조회 실패나 우회 시 원 요금과 거리를 보존한다', async t => {
+  let answer;
+  const calls = fixture(t, (path, p) => {
+    if (path !== '/v1/directions') return point(p.get('query') === dest ? 128 : 127);
+    if (p.get('origin') === '128,37') return ok(12000, 0);
+    if (p.get('destination') === '128,37') return detailed(7900, [start, local, [10, 'IC', '경부고속도로'], express, end]);
+    return answer();
+  });
+  for (const [reply, expected] of [
+    [() => detailed(800, [start, local, end]), 7100],
+    [() => detailed(800, [start, [84, '다른TG', '시내도로'], end]), null],
+    [() => detailed(8100, [start, local, end]), null],
+    [() => new Response('', { status: 429 }), null],
+  ]) {
+    answer = reply;
+    const result = await getRoadDistance(origin, dest, [], 'eco');
+    assert.equal(result.outboundExpressway, expected);
+    assert.equal(result.returnExpressway, 0);
+    assert.equal(result.outboundToll, 7900);
+    assert.equal(result.outboundMeters, 31000);
+  }
+  assert.equal(calls.length, 20);
+});
+
+test('요금소 안내가 없을 때 같은 고속도로 구간인지 확인한 뒤 무료와 미조회를 구분한다', async t => {
+  const entry = [10, '신월IC', '경인고속도로'], exit = [9, '송내IC', '수도권제1순환고속도로'];
+  let check;
+  const calls = fixture(t, (path, p) => {
+    if (path !== '/v1/directions') return point(p.get('query') === dest ? 128 : 127);
+    if (p.get('origin') === '128,37') return detailed(2700, [start, [29, '', '신월여의지하도로'], end]);
+    if (p.get('origin') === '127,37') return detailed(2700, [
+      start, [29, '', '신월여의지하도로'], [42, '신월IC', '국회대로'], entry, exit, end,
+    ]);
+    return check();
+  });
+  for (const [reply, amount] of [
+    [() => detailed(0, [start, entry, exit, end]), 0],
+    [() => detailed(800, [start, entry, exit, end]), 800],
+    [() => detailed(800, [start, entry, end]), null],
+    [() => detailed(3200, [start, entry, exit, end]), null],
+  ]) {
+    check = reply;
+    const route = await getRoadDistance(origin, dest, [], 'eco');
+    assert.equal(route.outboundExpressway, amount);
+    assert.equal(route.returnExpressway, 0);
+  }
+  assert.equal(calls.length, 20);
+});
+
 test('두 방향의 경유 순서, 거리와 통행료를 같은 길찾기 응답에서 각각 읽는다', async (t) => {
   const calls = fixture(t, (path, params) => {
     if (path === '/v1/directions') return params.get('origin') === '127,37' ? ok(17024, 7900) : ok(18082, 8500);

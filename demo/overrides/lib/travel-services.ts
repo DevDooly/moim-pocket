@@ -30,12 +30,12 @@ export const searchAddresses: Search = async body => {
   return lookup<Awaited<ReturnType<Search>>>({ action: 'address', input }, AddressSearchError);
 };
 
-export const getRoadDistance: Distance = async (home, destination, waypoints = []) => {
+export const getRoadDistance: Distance = async (home, destination, waypoints = [], tollClass) => {
   const origin = addressBase(home);
   if (!origin) throw new RoadError(422, '집 주소에 도로명과 건물번호 또는 지번을 입력하세요.');
   const place = (text: string) => addressBase(text) || text.trim();
   return lookup<Awaited<ReturnType<Distance>>>({
-    action: 'road', origin, destination: place(destination), waypoints: waypoints.map(place),
+    action: 'road', origin, destination: place(destination), waypoints: waypoints.map(place), tollClass,
   });
 };
 

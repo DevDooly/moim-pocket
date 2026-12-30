@@ -1,10 +1,11 @@
 import { useId, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Route, X } from 'lucide-react';
-import { MAX_WAYPOINTS, roadKm, roadToll, tollAmount, type Rider } from '@/lib/trip';
+import { MAX_WAYPOINTS, roadKm, roadToll, tollAmount, tollEstimate, type Rider, type TollPlan } from '@/lib/trip';
 import { RouteAddressSearch } from '@/components/HomeAddress';
 
 export type RoadRouteProps = {
   r: Rider;
+  plan?: TollPlan;
   name: string;
   change: (patch: Partial<Rider>, recalculate?: boolean) => void;
   address: string;
@@ -20,8 +21,55 @@ export type RoadRouteProps = {
 const km = (value: number) => value.toLocaleString('ko-KR', { maximumFractionDigits: 3 }) + ' km';
 const won = (value?: number | null) => value == null ? '미조회' : value.toLocaleString('ko-KR') + '원';
 
+function Discount({ r, plan, name, change, locked }: Pick<RoadRouteProps, 'r' | 'plan' | 'name' | 'change' | 'locked'>) {
+  const road = r.road;
+  if (road?.tollClass === 'light') return (
+    <div className="toll-discount">
+      <strong>경차 · 고속도로 50% 할인</strong>
+      <p>카카오의 경차 요금을 적용했습니다.{r.fuel === '전기' && ' 전기차 할인과 중복되지 않습니다.'}</p>
+    </div>
+  );
+  if (road?.tollClass !== 'eco' || !plan) return null;
+  const { outbound, returning } = plan;
+  const label = r.fuel === '수소' ? '수소차' : '전기차';
+  const rate = (d: TollPlan['outbound']) => d.date.slice(0, 4) + '년 ' + d.percent + '%';
+  const available = outbound.percent > 0 || returning.percent > 0;
+  const estimate = tollEstimate(r, plan);
+  const full = roadToll(road);
+  const eligible = road.outboundExpressway == null || road.returnExpressway == null
+    ? undefined : road.outboundExpressway + road.returnExpressway;
+  return (
+    <div className="toll-discount">
+      <div className="flex flex-wrap justify-between gap-x-2">
+        <strong>{label} · {outbound.date.slice(0, 4) === returning.date.slice(0, 4)
+          ? rate(outbound) : '갈 때 ' + rate(outbound) + ' / 올 때 ' + rate(returning)}</strong>
+        {!!estimate.saving && <strong>예상 할인 {won(estimate.saving)}</strong>}
+      </div>
+      {available && !locked && (
+        <label>
+          <input type="checkbox" checked={!r.noEcoDiscount}
+            aria-label={name + ' ' + label + ' 하이패스 할인 적용'}
+            onChange={e => change({ noEcoDiscount: e.target.checked ? undefined : true })} />
+          {label} 하이패스 할인 적용
+        </label>
+      )}
+      {!available ? <p>여행일에 적용할 할인율이 없어 일반 요금으로 계산합니다.</p>
+        : r.noEcoDiscount ? <p>일반 요금을 적용했습니다.</p>
+        : <>
+            {full != null && eligible != null && full > 0 && (
+              <p>{eligible ? '할인 전 ' + won(full) + ' 중 고속도로 ' + won(eligible) + '에만 적용됩니다.'
+                : '이 경로에는 할인 대상 고속도로 요금이 없습니다.'}</p>
+            )}
+            {estimate.unknown && <p role="status" className="toll-warning">고속도로 요금을 구분하지 못한 구간은 할인 전 금액입니다. 실제 납부액을 확인하세요.</p>}
+            {!locked && <p>할인 등록된 하이패스를 사용하지 않았다면 체크를 해제하세요.</p>}
+          </>}
+    </div>
+  );
+}
+
 export function RoadRoute({
   r,
+  plan,
   name,
   change,
   address,
@@ -37,7 +85,7 @@ export function RoadRoute({
   const stops = r.waypoints ?? [];
   const mapped = r.road ? roadKm(r.road) : 0;
   const manual = r.km > 0 && (!r.road || r.manualKm || r.km !== mapped);
-  const estimate = roadToll(r.road);
+  const { out, back, total: estimate, saving } = tollEstimate(r, plan);
   const actual = r.tollOverride !== undefined;
   const toll = r.tollOverride ?? estimate;
   // Allow the field to be emptied while typing without replacing an explicit 0.
@@ -169,6 +217,7 @@ export function RoadRoute({
         {calculating && <p>가는 길과 오는 길을 조회하고 있습니다.</p>}
         {r.road && (
           <>
+            <Discount r={r} plan={plan} name={name} change={change} locked={locked} />
             <table className="route-estimate" aria-label={name + ' 카카오 경로별 거리와 통행료'}>
               <thead>
                 <tr><th scope="col">구간</th><th scope="col">도로 거리</th><th scope="col">예상 통행료</th></tr>
@@ -177,19 +226,19 @@ export function RoadRoute({
                 <tr>
                   <th scope="row">가는 길</th>
                   <td>{km(r.road.outboundMeters / 1000)}</td>
-                  <td>{won(r.road.outboundToll)}</td>
+                  <td>{!!out.saving && <s>{won(r.road.outboundToll)}</s>}{won(out.amount)}</td>
                 </tr>
                 <tr>
                   <th scope="row">오는 길</th>
                   <td>{km(r.road.returnMeters / 1000)}</td>
-                  <td>{won(r.road.returnToll)}</td>
+                  <td>{!!back.saving && <s>{won(r.road.returnToll)}</s>}{won(back.amount)}</td>
                 </tr>
               </tbody>
               <tfoot>
-                <tr><th scope="row">지도 왕복</th><td>{km(mapped)}</td><td>{won(estimate)}</td></tr>
+                <tr><th scope="row">{saving ? '할인 후 왕복' : '지도 왕복'}</th><td>{km(mapped)}</td><td>{won(estimate)}</td></tr>
               </tfoot>
             </table>
-            <p>카카오 추천 경로 · 고속도로 등 유료도로 1종 승용차 기준 · {new Date(r.road.calculatedAt).toLocaleString('ko-KR')} 조회</p>
+            <p>카카오 추천 경로 · {r.road.tollClass === 'light' ? '경차' : '1종 승용차'} 기준 · {new Date(r.road.calculatedAt).toLocaleString('ko-KR')} 조회</p>
           </>
         )}
       </div>
@@ -252,7 +301,7 @@ export function RoadRoute({
                   setTollError(false);
                   change({ tollOverride: undefined });
                 }}>
-                  지도 통행료 {won(estimate)}으로 복원
+                  {saving ? '할인 예상액' : '지도 통행료'} {won(estimate)}으로 복원
                 </button>
               )}
             </div>
@@ -262,7 +311,8 @@ export function RoadRoute({
               왕복 통행료를 확인하지 못했습니다. 경로를 다시 계산하거나 실제 납부액을 입력하세요.
             </div>
           )}
-          <p>실제 주행거리와 왕복 납부액으로 수정할 수 있습니다. 통행료를 면제받았다면 0원을 입력하세요.</p>
+          <p>{actual ? '직접 입력한 납부액으로 정산합니다. 추가 할인은 적용되지 않습니다.'
+            : '실제 주행거리와 왕복 납부액으로 수정할 수 있습니다. 통행료를 면제받았다면 0원을 입력하세요.'}</p>
         </>
       )}
     </section>

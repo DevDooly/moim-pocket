@@ -1,4 +1,4 @@
-import type { Rider } from './trip';
+import type { Rider, TollClass } from './trip';
 import raw from './vehicle-catalog.json' with { type: 'json' };
 
 const kia = (model: string) => 'https://www.kia.com/kr/vehicles/' + model + '/specification/';
@@ -156,6 +156,34 @@ export function vehiclePreset(value: string, selected?: Fuel): (typeof cars)[num
   const { spec } = item;
   if (spec.electric && selected === '전기') return [value, '전기', spec.electric, keaUrl];
   return [value, spec.fuel, spec.efficiency, keaUrl];
+}
+
+// Use KEA's size grade, not a guess from engine size. Electric models have
+// efficiency grades instead. Ray EV and Labo EV meet the light-car dimensions,
+// while the longer/wider Casper Electric does not. Never stack both discounts.
+export function vehicleTollClass({ model, fuel }: Pick<Rider, 'model' | 'fuel'>): TollClass {
+  if (!model.trim()) return 'standard';
+  const spec = resolveVehicle(model)?.spec;
+  if (spec) {
+    const rows = 'members' in spec ? spec.members : [spec];
+    if (rows.every(v => v.tags.startsWith('경형') ||
+      (v.fuel === '전기' && ((v.make === '기아' && v.family === '레이') ||
+        (v.make === '파워프라자' && v.family === '라보 EV'))))) return 'light';
+    // PHEVs can use electricity for trip costs but are not battery EVs.
+    if (spec.electric || rows.some(v => v.tags.startsWith('초소형'))) return 'standard';
+    return spec.fuel === '전기' || spec.fuel === '수소' ? 'eco' : 'standard';
+  }
+
+  // Legacy presets and manually typed vehicles. Match whole model names,
+  // never a substring like 레이 in 레인지로버 or 스파크 in another trim.
+  const name = model.normalize('NFKC').trim();
+  if (/(?:PHEV|플러그인|하이브리드|HEV\b|hybrid)/i.test(name)) return 'standard';
+  if (/(?:^|\s)(?:모닝|레이(?:EV)?|마티즈|스파크|다마스|라보|티코|비스토|아토스)(?=$|[\s(])/i.test(name)) return 'light';
+  if (/(?:^|\s)캐스퍼(?=$|[\s(]|EV|일렉트릭)/i.test(name)) {
+    return fuel === '전기' || /EV|일렉트릭|전기/i.test(name) ? 'eco' : 'light';
+  }
+  const energy = vehiclePreset(model)?.[1] ?? fuel;
+  return energy === '전기' || energy === '수소' ? 'eco' : 'standard';
 }
 
 function searchIndex() {

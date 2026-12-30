@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Person, Rider, Road, roadRequest, roadSchema } from '@/lib/trip';
+import { vehicleTollClass } from '@/lib/vehicles';
 
 // Queue drivers so that a group lookup does not burst the provider's quota.
 export function useRoadLookup(
@@ -41,6 +42,7 @@ export function useRoadLookup(
       originTag,
       destination,
       waypoints: rider.waypoints ?? [],
+      tollClass: vehicleTollClass(rider),
     });
     if (!input.success) return;
 
@@ -60,7 +62,11 @@ export function useRoadLookup(
         });
         const body = await res.json();
         if (!res.ok) error = body.error || '왕복 거리와 통행료를 조회하지 못했습니다.';
-        else if (!signal.aborted) apply(id, roadSchema.parse(body.road));
+        else if (!signal.aborted) {
+          const road = roadSchema.parse(body.road);
+          if ((road.tollClass ?? 'standard') !== input.data.tollClass) error = '차종별 통행료를 다시 조회하세요.';
+          else apply(id, road);
+        }
       } catch {
         error = '왕복 거리와 통행료를 조회하지 못했습니다. 연결 상태를 확인하고 다시 시도하세요.';
       } finally {

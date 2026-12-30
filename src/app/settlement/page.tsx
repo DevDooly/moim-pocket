@@ -18,10 +18,13 @@ import {
   tripSchema,
   clearRoad,
   roadToll,
+  tollEstimate,
+  tollPlan,
   eventDestination,
   refreshOrigins,
   withRoad,
 } from '@/lib/trip';
+import { vehicleTollClass } from '@/lib/vehicles';
 import { useRoadLookup } from './useRoadLookup';
 import { Directory, Planner } from './Directory';
 import { Travel } from './Travel';
@@ -46,7 +49,7 @@ async function request(url: string, data?: unknown) {
 }
 
 function draft(event: TravelEvent, people: Person[]): Trip {
-  return event.settlement
+  const trip: Trip = event.settlement
     ? refreshOrigins(event.settlement.data, people)
     : {
         destination: eventDestination(event),
@@ -58,6 +61,13 @@ function draft(event: TravelEvent, people: Person[]): Trip {
         locked: false,
         paid: [],
       };
+  if (trip.locked) return trip;
+  // An older draft may still have a regular car quote for a light car or EV.
+  // Refresh that route once. Never reprice a confirmed or anonymized payment.
+  const riders = trip.riders.map(r => r.road && r.mode === '자차' &&
+    (r.road.tollClass ?? 'standard') !== vehicleTollClass(r) &&
+    !people.find(p => p.id === r.memberId)?.deleted ? clearRoad(r) : r);
+  return { ...trip, riders, tollPlan: tollPlan(event) };
 }
 
 export default function Page() {
@@ -66,7 +76,7 @@ export default function Page() {
 }
 
 function scheduleKey(e?: TravelEvent) {
-  return JSON.stringify(e && [e.id, e.title, e.startAt, e.location, e.address, e.settlement?.version]);
+  return JSON.stringify(e && [e.id, e.title, e.startAt, e.endAt, e.location, e.address, e.settlement?.version]);
 }
 
 function Workspace() {
@@ -115,7 +125,7 @@ function Workspace() {
   useEffect(() => {
     if (tab || !configured || !trip?.destination || trip.locked || dirty) return;
     drivers.forEach(r => routes.lookup(trip.destination, r));
-  }, [tab, configured, id, current?.settlement?.version, current?.address, current?.location]);
+  }, [tab, configured, id, current?.settlement?.version, current?.address, current?.location, current?.startAt, current?.endAt]);
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     request(api)
@@ -246,7 +256,7 @@ function Workspace() {
   function routeChanged(r: Rider): Rider {
     // A changed route cannot be queried again without the deleted member's address.
     if (deleted.has(r.memberId) && r.road) return {
-      ...r, road: undefined, manualKm: r.km > 0, tollOverride: r.tollOverride ?? roadToll(r.road),
+      ...r, road: undefined, manualKm: r.km > 0, tollOverride: r.tollOverride ?? tollEstimate(r, trip?.tollPlan).total,
     };
     return clearRoad(r);
   }
@@ -258,11 +268,17 @@ function Workspace() {
   }
   function editDriver(r: Rider, patch: Partial<Rider>, recalculate = false) {
     if (!trip || trip.locked) return;
-    if (patch.mode || patch.waypoints) routes.reset(r.memberId);
-    const update = (x: Rider) => ({ ...(patch.waypoints ? routeChanged(x) : x), ...patch });
+    const changedClass = (patch.model !== undefined || patch.fuel !== undefined) &&
+      vehicleTollClass(r) !== vehicleTollClass({ ...r, ...patch });
+    if (patch.mode || patch.waypoints || changedClass) routes.reset(r.memberId);
+    const update = (x: Rider) => ({
+      ...(patch.waypoints || changedClass ? routeChanged(x) : x),
+      ...(patch.model !== undefined && patch.model !== x.model && { noEcoDiscount: undefined }),
+      ...patch,
+    });
     // Another driver's lookup can finish while this driver is being edited.
     change((t) => ({ riders: t.riders.map((x) => (x.memberId === r.memberId ? update(x) : x)) }));
-    if (!deleted.has(r.memberId) && (patch.mode === '자차' || recalculate))
+    if (!deleted.has(r.memberId) && (patch.mode === '자차' || recalculate || changedClass))
       routes.lookup(trip.destination, update(r), patch.mode === '자차' && roadToll(r.road) === undefined);
   }
   function submit(action: string, extra: Record<string, unknown> = {}) {
@@ -273,7 +289,7 @@ function Workspace() {
         version: current?.settlement?.version || 0,
         ...extra,
       });
-      setTrip(refreshOrigins(result.settlement.data, people));
+      if (current) setTrip(draft({ ...current, settlement: result.settlement }, people));
       setEvents(events.map((e) => (e.id === id ? { ...e, settlement: result.settlement } : e)));
       setDirty(false);
       setMessage(action === 'payment' ? '송금 상태를 저장했습니다.' : '정산 내역을 저장했습니다.');
@@ -291,7 +307,7 @@ function Workspace() {
       riders: trip?.riders.map((r) =>
         r.mode === '자차' || deleted.has(r.memberId)
           ? r
-          : { ...r, waypoints: undefined, road: undefined, km: 0, manualKm: false, tollOverride: undefined },
+          : { ...r, waypoints: undefined, road: undefined, km: 0, manualKm: false, tollOverride: undefined, noEcoDiscount: undefined },
       ),
     });
     if (!parsed.success) {
@@ -595,6 +611,7 @@ function Workspace() {
                           <Travel
                             key={id + ':' + r.memberId}
                             r={r}
+                            plan={trip.tollPlan}
                             name={name(r.memberId)}
                             rates={rates}
                             address={people.find((p) => p.id === r.memberId)?.contact?.address || ''}

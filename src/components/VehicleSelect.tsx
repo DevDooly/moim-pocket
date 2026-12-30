@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { CarFront, Search } from 'lucide-react';
-import { fuelUnit, resolveVehicle, vehicleLabel, vehiclePreset } from '@/lib/vehicles';
+import { fuelUnit, resolveVehicle, vehicleLabel, vehiclePreset, vehicleTollClass } from '@/lib/vehicles';
 import { VehicleDialog } from './VehicleDialog';
 
 type Props = {
@@ -21,6 +21,7 @@ export function VehicleSelect({ initial = '', className, onSelect }: Props) {
   const preset = vehiclePreset(value);
   const manual = editing || (!!value && !preset);
   const label = selected ? vehicleLabel(selected.spec,selected.year) : value;
+  const toll = !onSelect && preset && vehicleTollClass({ model: value, fuel: preset[1] });
 
   function update(next: string) {
     if (onSelect) onSelect(next);
@@ -65,6 +66,8 @@ export function VehicleSelect({ initial = '', className, onSelect }: Props) {
             </>
           )}
           <a href={preset[3]} target="_blank" rel="noreferrer" className="ml-2 underline">{selected ? '한국에너지공단' : '제조사 제원'} ↗</a>
+          {toll === 'light' && <div>경차 요금으로 정산합니다. 고속도로 통행료는 50% 할인됩니다.</div>}
+          {toll === 'eco' && <div>{preset[1]}차 하이패스 할인 대상입니다. 여행일에 맞춰 할인율을 적용합니다.</div>}
         </div>
       ) : null}
       {!onSelect && <p className="text-xs leading-5 text-slate-500">

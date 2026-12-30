@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
         return privateJson(await searchAddresses(cmd.input));
       case 'road':
         if (!allowAttempt('demo-round-trips', 600, 86_400_000)) return limited();
-        return privateJson(await getRoadDistance(cmd.origin, cmd.destination, cmd.waypoints));
+        return privateJson(await getRoadDistance(cmd.origin, cmd.destination, cmd.waypoints, cmd.tollClass));
       case 'origins': {
         const inputs = cmd.addresses.map((address, i) => ({ id: String(i), contact: { address, region: '' } }));
         const origins = await recommendationOrigins(inputs, () =>

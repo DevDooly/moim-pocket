@@ -47,6 +47,7 @@ const rows = list.map(r => {
   assert(r.TOTAL_MILEAGE > 0 && (!phev || (r.TOTAL_CS_MILEAGE > 0 && r.TOTAL_CD_MILEAGE > 0)), name);
   const wheel = r.FRONT_TIRE_SIZE?.match(/R(\d{2})/i)?.[1];
   const tags = [
+    (r.GRD_NM === '경형' || r.GRD_NM === '초소형') && r.GRD_NM,
     r.CAR_TYPE_NM === '하이브리드' && '하이브리드',
     r.GEAR_FORM_NM !== '없음' && r.GEAR_FORM_NM,
     r.RUN_GB_NM, wheel && wheel + '인치', r.MAN_NUMB && r.MAN_NUMB + '인승', r.CAR_WGT + 'kg',
