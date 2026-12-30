@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 import { isAdmin, forbidden } from '@/lib/admin';
 import { prisma } from '@/lib/prisma';
 import { eventDestination, moveTrip, profile, tripSchema, problem, tollPlan } from '@/lib/trip';
-import { vehicleTollClass } from '@/lib/vehicles';
+import { driverHipass, profileHipassValue, vehicleTollClass } from '@/lib/vehicles';
 import { homeTag } from '@/lib/road-origin';
 import { roadsEnabled } from '@/lib/travel-services';
 
@@ -22,7 +22,9 @@ export async function GET(req: NextRequest) {
         settlement: { select: { version: true } },
       },
     });
-    return isAdmin(req) ? response({ events }) : forbidden();
+    const versions = await prisma.memberContact.findMany({ select: { memberId: true, version: true } });
+    const contactVersions = Object.fromEntries(versions.map(v => [v.memberId, v.version]));
+    return isAdmin(req) ? response({ events, contactVersions }) : forbidden();
   }
   const [people, events] = await prisma.$transaction([
     prisma.member.findMany({
@@ -107,6 +109,10 @@ async function save(req: NextRequest, tx: Prisma.TransactionClient, cmd: z.infer
   if (!isAdmin(req)) return forbidden();
   if (cmd.action === 'contact') {
     const { memberId, version, ...fields } = cmd.contact;
+    const prior = version && (fields.vehicle === undefined || fields.hipassRegistered === undefined)
+      ? await tx.memberContact.findUnique({ where: { memberId }, select: { vehicle: true, hipassRegistered: true } })
+      : null;
+    fields.hipassRegistered = profileHipassValue(fields, prior);
     const { contact } = await tx.member.update({
       where: {
         id: memberId, treasurerFor: null, role: { not: 'DELETED' },
@@ -147,7 +153,7 @@ async function save(req: NextRequest, tx: Prisma.TransactionClient, cmd: z.infer
     const members = await tx.member.findMany({
       where: { id: { in: requested } },
       select: {
-        id: true, role: true, contact: { select: { memberId: true, address: true } },
+        id: true, role: true, contact: { select: { memberId: true, address: true, vehicle: true, hipassRegistered: true } },
         treasurerFor: { select: { memberId: true } },
       },
     });
@@ -161,6 +167,22 @@ async function save(req: NextRequest, tx: Prisma.TransactionClient, cmd: z.infer
     if (data.riders.some(r => r.mode === '자차' && r.road && byId.get(r.memberId)?.role !== 'DELETED' &&
       (r.road.tollClass ?? 'standard') !== vehicleTollClass(r))) {
       return response({ error: '차종이 변경되었습니다. 왕복 거리와 통행료를 다시 조회하세요.' }, 409);
+    }
+    for (const r of data.riders) {
+      const member = byId.get(r.memberId)!;
+      if (member.role === 'DELETED') {
+        r.profileHipass = previous.get(r.memberId)?.profileHipass;
+        continue;
+      }
+      const registered = driverHipass(r, member.contact);
+      if (r.profileHipass !== undefined && r.profileHipass !== registered &&
+          r.noEcoDiscount === undefined && r.tollOverride === undefined) {
+        return response({ error: '회원의 하이패스 할인 등록 정보가 변경되었습니다. 통행료를 다시 확인해 주세요.' }, 409);
+      }
+      if (registered === undefined) {
+        delete r.profileHipass;
+        delete r.noEcoDiscount;
+      } else r.profileHipass = registered;
     }
     if (data.riders.some((r) => {
       if (!r.road) return false;

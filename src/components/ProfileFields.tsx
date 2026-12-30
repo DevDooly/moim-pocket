@@ -14,6 +14,7 @@ const labelClass = 'block min-w-0 text-sm font-semibold text-slate-700';
 export type PrivateContact = {
   realName: string;
   vehicle: string;
+  hipassRegistered: boolean;
   phone: string;
   address: string;
   region: string;
@@ -57,7 +58,8 @@ export function readProfile(data: FormData) {
   if (account && !/^[0-9 -]{6,32}$/.test(account)) {
     throw new ProfileError('계좌번호는 숫자, 공백, 하이픈으로 6~32자까지 입력할 수 있어요.');
   }
-  return { nickname, realName, phone, address: get('address'), region: get('region'), vehicle: get('vehicle'), bank: get('bank'), account, holder: get('holder') };
+  return { nickname, realName, phone, address: get('address'), region: get('region'), vehicle: get('vehicle'),
+    hipassRegistered: data.has('hipassRegistered'), bank: get('bank'), account, holder: get('holder') };
 }
 
 export function readNewPin(data: FormData) {
@@ -128,7 +130,7 @@ export function ProfileFields({ nickname, contact, adminView = false }: { nickna
             {regions.map(name => <option key={name}>{name}</option>)}
           </select>
         </label>
-        <VehicleSelect initial={contact?.vehicle} className={inputClass} />
+        <VehicleSelect initial={contact?.vehicle} initialHipass={contact?.hipassRegistered} className={inputClass} />
       </section>
       <section className="space-y-3 border-t border-slate-100 pt-4">
         <h3 className="flex items-center gap-2 text-sm font-extrabold"><Landmark className="h-4 w-4" />정산받을 계좌</h3>

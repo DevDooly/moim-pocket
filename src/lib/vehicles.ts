@@ -1,4 +1,4 @@
-import type { Rider, TollClass } from './trip';
+import type { Profile, Rider, TollClass } from './trip';
 import raw from './vehicle-catalog.json' with { type: 'json' };
 
 const kia = (model: string) => 'https://www.kia.com/kr/vehicles/' + model + '/specification/';
@@ -186,6 +186,32 @@ export function vehicleTollClass({ model, fuel }: Pick<Rider, 'model' | 'fuel'>)
   return energy === '전기' || energy === '수소' ? 'eco' : 'standard';
 }
 
+// Profiles store the catalog selection (or a typed model), not a separate
+// fuel. Never treat a plug-in hybrid's electric driving mode as an EV.
+export function profileEcoFuel(model: string) {
+  const fuel = vehiclePreset(model)?.[1];
+  if (fuel) return (fuel === '전기' || fuel === '수소') &&
+    vehicleTollClass({ model, fuel }) !== 'standard' ? fuel : undefined;
+  const name = model.normalize('NFKC').trim();
+  if (/\[KEA:|PHEV|플러그인|하이브리드|HEV\b|hybrid|휘발유|가솔린|경유|디젤|LPG/i.test(name)) return;
+  if (/수소|넥쏘|NEXO|FCEV/i.test(name)) return '수소';
+  if (/전기|일렉트릭|electric|테슬라|tesla|아이오닉\s*[569]|(?:^|[^a-z])B?EV(?=$|[^a-z])/i.test(name)) return '전기';
+}
+
+type VehicleContact = Pick<Profile, 'vehicle' | 'hipassRegistered'>;
+
+export function profileHipassValue(fields: VehicleContact, prior?: VehicleContact | null) {
+  const model = fields.vehicle ?? prior?.vehicle;
+  if (!model || !profileEcoFuel(model)) return false;
+  // Older clients may edit other details without sending this setting.
+  return fields.hipassRegistered ?? (model === prior?.vehicle && prior.hipassRegistered === true);
+}
+
+export function driverHipass(r: Rider, contact?: VehicleContact | null) {
+  if (r.mode !== '자차' || vehicleTollClass(r) !== 'eco') return undefined;
+  return r.model.trim() === contact?.vehicle && contact.hipassRegistered === true;
+}
+
 function searchIndex() {
   return catalog.map(v => {
     const key = normalize(v.make + v.family);
@@ -245,7 +271,10 @@ export function transportChange(
   const configured = r.model || r.efficiency || r.rate || r.source || r.fuel !== '보통휘발유';
   if (mode !== '자차' || r.mode === mode || !model || configured) return { mode };
   const preset = vehiclePreset(model);
-  if (!preset) return { mode, model };
+  if (!preset) {
+    const fuel = profileEcoFuel(model);
+    return fuel ? { mode, model, fuel, ...quote(fuel, r.tier) } : { mode, model };
+  }
   const [, fuel, efficiency] = preset;
   return { mode, model, fuel, efficiency, ...quote(fuel, r.tier) };
 }

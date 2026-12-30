@@ -2,17 +2,19 @@
 
 import { useRef, useState } from 'react';
 import { CarFront, Search } from 'lucide-react';
-import { fuelUnit, resolveVehicle, vehicleLabel, vehiclePreset, vehicleTollClass } from '@/lib/vehicles';
+import { fuelUnit, profileEcoFuel, resolveVehicle, vehicleLabel, vehiclePreset, vehicleTollClass } from '@/lib/vehicles';
 import { VehicleDialog } from './VehicleDialog';
 
 type Props = {
   initial?: string;
+  initialHipass?: boolean;
   className?: string;
   onSelect?: (value: string) => void;
 };
 
-export function VehicleSelect({ initial = '', className, onSelect }: Props) {
+export function VehicleSelect({ initial = '', initialHipass = false, className, onSelect }: Props) {
   const [saved, setSaved] = useState(initial);
+  const [registered, setRegistered] = useState(initialHipass);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -21,11 +23,16 @@ export function VehicleSelect({ initial = '', className, onSelect }: Props) {
   const preset = vehiclePreset(value);
   const manual = editing || (!!value && !preset);
   const label = selected ? vehicleLabel(selected.spec,selected.year) : value;
-  const toll = !onSelect && preset && vehicleTollClass({ model: value, fuel: preset[1] });
+  const ecoFuel = !onSelect && profileEcoFuel(value);
+  const fuel = preset?.[1] || ecoFuel;
+  const toll = !onSelect && fuel && vehicleTollClass({ model: value, fuel });
 
   function update(next: string) {
     if (onSelect) onSelect(next);
-    else setSaved(next);
+    else {
+      if (value.trim() !== next.trim()) setRegistered(false);
+      setSaved(next);
+    }
   }
   function close() {
     setOpen(false);
@@ -67,11 +74,24 @@ export function VehicleSelect({ initial = '', className, onSelect }: Props) {
           )}
           <a href={preset[3]} target="_blank" rel="noreferrer" className="ml-2 underline">{selected ? '한국에너지공단' : '제조사 제원'} ↗</a>
           {toll === 'light' && <div>경차 요금으로 정산합니다. 고속도로 통행료는 50% 할인됩니다.</div>}
-          {toll === 'eco' && <div>{preset[1]}차 하이패스 할인 대상입니다. 여행일에 맞춰 할인율을 적용합니다.</div>}
         </div>
       ) : null}
+      {ecoFuel && (
+        <label className="flex cursor-pointer items-start gap-2 rounded-xl bg-teal-50 px-3 py-3 text-sm text-teal-950">
+          <input type="checkbox" name="hipassRegistered" className="mt-0.5 size-4 shrink-0 accent-teal-700"
+            aria-label={ecoFuel + '차 하이패스 할인 등록'}
+            checked={registered} onChange={e => setRegistered(e.target.checked)} />
+          <span>
+            <strong>{ecoFuel}차 하이패스 할인 등록</strong>
+            <span className="block text-xs leading-5 text-teal-800">
+              {toll === 'light' ? '정산에는 더 큰 경차 할인만 적용됩니다.'
+                : '하이패스에 할인 등록을 마쳤다면 체크하세요. 자차 정산 시 자동으로 할인됩니다.'}
+            </span>
+          </span>
+        </label>
+      )}
       {!onSelect && <p className="text-xs leading-5 text-slate-500">
-        {manual ? '직접 입력한 차종은 정산할 때 연료와 연비를 확인해 주세요.' : value ? '여행 정산에서 자차를 선택하면 이 사양을 불러옵니다.' : '차량이 없으면 비워두세요.'}
+        {manual ? '전기차·수소차는 차종에 전기 또는 수소를 함께 적어 주세요. 정산할 때 연료와 연비를 확인해 주세요.' : value ? '여행 정산에서 자차를 선택하면 이 사양을 불러옵니다.' : '차량이 없으면 비워두세요.'}
       </p>}
       {open && <VehicleDialog value={value} close={close} choose={next => {setEditing(false);update(next);close();}} />}
     </div>

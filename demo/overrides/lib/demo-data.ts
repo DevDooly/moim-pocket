@@ -34,9 +34,9 @@ export async function ensureDemoData() {
       'INSERT OR IGNORE INTO "Member" ("id", "name", "role", "isActive", "joinedAt") VALUES (?, ?, ?, 1, ?)'
     ).bind(member.id, member.name, member.role, createdAt));
     statements.push(database.prepare(
-      'INSERT OR IGNORE INTO "MemberContact" ("memberId", "realName", "region", "address", "phone", "bank", "account", "holder", "vehicle") ' +
-      "VALUES (?, ?, ?, ?, '', '', '', '', ?)"
-    ).bind(member.id, member.name, '', member.address, demoVehicles[member.id]));
+      'INSERT OR IGNORE INTO "MemberContact" ("memberId", "realName", "region", "address", "phone", "bank", "account", "holder", "vehicle", "hipassRegistered") ' +
+      "VALUES (?, ?, ?, ?, '', '', '', '', ?, ?)"
+    ).bind(member.id, member.name, '', member.address, demoVehicles[member.id], member.id === 'demo-member-b' ? 1 : 0));
     if (member.role === 'MEMBER') {
       statements.push(database.prepare(
         'INSERT OR IGNORE INTO "MemberCredential" ("memberId", "pinHash") VALUES (?, ?)'

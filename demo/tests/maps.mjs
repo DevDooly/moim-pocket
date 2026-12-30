@@ -2,6 +2,7 @@
 // Never post profile, event or accounting changes, even on the local preview.
 import assert from 'node:assert/strict';
 import { tollEstimate, tollPlan } from '../../src/lib/trip.ts';
+import { driverHipass } from '../../src/lib/vehicles.ts';
 
 const target = process.argv[2];
 assert.ok(target === '--public-demo' || /^\d{1,5}$/.test(target), 'Pass a preview port or --public-demo');
@@ -33,6 +34,9 @@ try {
   console.log('PASS · 가입 전 도로명과 건물명 주소 검색');
   const memberId = 'demo-admin';
   await api('profile', { action: 'login', memberId: 'demo-member-a', pin: '123456' });
+  assert.equal(typeof (await api('profile')).contact.hipassRegistered, 'boolean');
+  await api('settings/member?id=demo-member-b', undefined, 403);
+  await api('settlement?view=schedule', undefined, 403);
   await api('settlement', undefined, 403);
   assert.equal((await api('auth')).isAdmin, false);
   await api('auth', { action: 'logout_member' });
@@ -79,15 +83,22 @@ try {
   }
   assert.ok(!('sections' in eco || 'guides' in eco));
   const plan = tollPlan({ startAt: '2026-07-01' });
-  const { total, saving } = tollEstimate({ road: eco }, plan);
+  const { total, saving } = tollEstimate({ road: eco, profileHipass: true }, plan);
   assert.equal(total + saving, eco.outboundToll + eco.returnToll);
+  assert.equal(tollEstimate({ road: eco, profileHipass: false }, plan).total, total + saving);
   console.log('전기차 2026년 고속도로 구간', eco.outboundExpressway + eco.returnExpressway,
     '원 · 할인', saving, '원 · 합계', total, '원');
   const demoB = people.find(p => p.id === 'demo-member-b');
+  const { contact } = await api('settings/member?id=demo-member-b');
+  assert.equal(typeof contact.hipassRegistered, 'boolean');
+  assert.equal(demoB.contact.hipassRegistered, contact.hipassRegistered);
   if (demoB?.contact?.address === '인천광역시 남동구 정각로 29' && demoB.contact.vehicle?.endsWith('[KEA:441157719]')) {
     const { road } = await api('settlement/road', { ...route, memberId: demoB.id, originTag: demoB.originTag });
     assert.equal(road.tollClass, 'eco');
-    console.log('PASS · 회원 B에 등록된 테슬라 전기차 판별');
+    const profileHipass = driverHipass({ mode: '자차', model: contact.vehicle, fuel: '전기' }, contact);
+    assert.equal(profileHipass, contact.hipassRegistered);
+    assert.equal(tollEstimate({ road: eco, profileHipass }, plan).total, profileHipass ? total : total + saving);
+    console.log('PASS · 회원 B 테슬라와 하이패스 등록 여부에 따른 통행료 계산');
   }
   const prices = await api('settlement/prices');
   console.log('단가 항목 수', { oil: prices.oil.length, electric: prices.electric.length, lpg: !!prices.lpg });

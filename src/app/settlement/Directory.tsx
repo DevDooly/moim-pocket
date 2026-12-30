@@ -59,6 +59,7 @@ export function Directory({ people, save }: { people: Person[]; save: (p: Profil
             memberId: id,
             realName: val('realName'),
             vehicle: val('vehicle'),
+            hipassRegistered: f.has('hipassRegistered'),
             address,
             region: override,
             phone: val('phone'),
@@ -90,7 +91,7 @@ export function Directory({ people, save }: { people: Person[]; save: (p: Profil
         </div>
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
           <HomeAddress value={address} onChange={next => { setAddress(next); setOverride(''); }} />
-          <VehicleSelect initial={p.contact?.vehicle} />
+          <VehicleSelect initial={p.contact?.vehicle} initialHipass={p.contact?.hipassRegistered} />
         </div>
         <div className="trip-fields">
           <label>

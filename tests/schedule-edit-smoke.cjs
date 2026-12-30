@@ -36,7 +36,7 @@ function client(origin) {
     if (path === 'schedule' || path === 'settlement')
       assert(/no-store/i.test(res.headers.get('cache-control')), label + ' could be cached');
     if (path === 'schedule' || !res.ok)
-      assert(!/"(?:credential|pinHash|contact|phone|realName|account|holder|vehicle|settlement|originTag)"\s*:/.test(JSON.stringify(data)),
+      assert(!/"(?:credential|pinHash|contact|phone|realName|account|holder|vehicle|hipassRegistered|profileHipass|settlement|originTag)"\s*:/.test(JSON.stringify(data)),
         label + ' exposed private fields');
     return data;
   }
@@ -159,7 +159,7 @@ async function main() {
   invalid.riders[0].tollOverride = -50;
   await change('save', 0, { expectedDestination: edited.address, trip: invalid }, 400);
   const electric = trip(edited.address);
-  Object.assign(electric.riders[0], { fuel: '전기', model: 'QA EV' });
+  Object.assign(electric.riders[0], { fuel: '전기', model: 'QA EV', profileHipass: false });
   Object.assign(electric.riders[0].road, { tollClass: 'eco', outboundExpressway: 800, returnExpressway: 1500 });
   electric.tollPlan = tollPlan(edited);
   const wrongRate = structuredClone(electric);
@@ -168,7 +168,19 @@ async function main() {
   const wrongClass = structuredClone(electric);
   wrongClass.riders[0].model = '기아 레이 EV';
   await change('save', 0, { trip: wrongClass }, 409);
+  const originalContact = directory.people.find(p => p.id === driver).contact;
+  assert.equal(originalContact.hipassRegistered, false);
+  const { contact } = await admin.post('settlement', {
+    action: 'contact', contact: { ...originalContact, vehicle: 'QA EV', hipassRegistered: true },
+  });
+  assert.equal(contact.hipassRegistered, true);
+  assert.equal((await admin.get('settlement?view=schedule')).contactVersions[driver], contact.version);
+  await change('save', 0, { trip: electric }, 409);
+  electric.riders[0].profileHipass = true;
   const locked = await change('save', 0, { expectedDestination: edited.address, trip: electric });
+  assert.equal(locked.data.riders[0].profileHipass, true);
+  await admin.post('settlement', { action: 'contact', contact: { ...contact, hipassRegistered: false } });
+  assert.deepEqual(await settlement(), locked, 'A profile edit changed a locked payment');
   assert.deepEqual(locked.data.tollPlan, electric.tollPlan);
   assert.deepEqual(summarize((await settlement()).data), summarize(electric));
   console.log('PASS EV toll basis, class mismatch, stale discounts and locked settlement totals');

@@ -6,6 +6,7 @@ import { nickname, nicknameTaken } from '@/lib/nickname';
 import { prisma } from '@/lib/prisma';
 import { activeTreasurer } from '@/lib/treasurer';
 import { profile } from '@/lib/trip';
+import { profileHipassValue } from '@/lib/vehicles';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,16 +14,17 @@ const edit = profile.required().extend({
   nickname,
   expectedNickname: z.string().min(1).max(100),
   realName: profile.shape.realName.unwrap().min(1),
+  hipassRegistered: profile.shape.hipassRegistered,
 }).strict();
 
 const select = {
   id: true, name: true, role: true, isActive: true,
   contact: { select: {
     realName: true, phone: true, address: true, region: true, bank: true,
-    account: true, holder: true, vehicle: true, version: true,
+    account: true, holder: true, vehicle: true, hipassRegistered: true, version: true,
   } },
 } as const;
-const empty = { realName: '', phone: '', address: '', region: '', bank: '', account: '', holder: '', vehicle: '', version: 0 };
+const empty = { realName: '', phone: '', address: '', region: '', bank: '', account: '', holder: '', vehicle: '', hipassRegistered: false, version: 0 };
 const conflict = () => privateJson({ error: '회원 정보가 변경됐습니다. 다시 불러온 뒤 수정해 주세요.' }, 409);
 
 async function memberProfile(req: NextRequest, id: string, changes?: z.infer<typeof edit>) {
@@ -44,6 +46,7 @@ async function memberProfile(req: NextRequest, id: string, changes?: z.infer<typ
       if (!row || !changes) return row;
       const { memberId, version, expectedNickname, nickname: name, ...contact } = changes;
       if (row.name !== expectedNickname || (row.contact?.version ?? 0) !== version) return 'conflict';
+      contact.hipassRegistered = profileHipassValue(contact, row.contact);
       if (await nicknameTaken(tx, name, memberId)) return 'duplicate';
       if (!validSession()) return 'denied';
       return tx.member.update({

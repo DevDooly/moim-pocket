@@ -5,7 +5,7 @@ import {
   tripSchema, withRoad,
 } from '../src/lib/trip.ts';
 import {
-  catalog, transportChange, vehicleGroups, vehicleTollClass, vehicleValue,
+  catalog, driverHipass, profileEcoFuel, profileHipassValue, transportChange, vehicleGroups, vehicleTollClass, vehicleValue,
 } from '../src/lib/vehicles.ts';
 
 const at = startAt => tollPlan({ startAt });
@@ -18,6 +18,54 @@ const road = {
 };
 const car = withRoad({ ...rider('a'), mode: '자차', model: '전기차', fuel: '전기', rate: 325.6, efficiency: 5.6 }, road);
 const trip = { destination: '서울숲', mode: 'fund', riders: [car], costs: [], tollPlan: plan, locked: true, paid: [] };
+
+test('전기·수소차 할인 등록은 같은 회원 차량에만 적용하고 차량 교체 시 초기화한다', () => {
+  for (const [family, fuel] of [['모델 Y', '전기'], ['넥쏘', '수소']]) {
+    const rows = catalog.filter(v => v.family === family && v.fuel === fuel);
+    for (const v of [rows[0], ...vehicleGroups(rows, 0)]) {
+      const vehicle = vehicleValue(v, v.year);
+      const selected = { ...car, ...transportChange(rider('a'), '자차', vehicle, () => ({ rate: 320, source: 'QA' })) };
+      const contact = { vehicle, hipassRegistered: true };
+      assert.equal(profileEcoFuel(vehicle), fuel);
+      assert.equal(profileHipassValue(contact), true);
+      assert.equal(profileHipassValue({ vehicle }, contact), true);
+      assert.equal(profileHipassValue({ vehicle: '다른 EV' }, contact), false);
+      assert.equal(profileHipassValue({ vehicle, hipassRegistered: false }, contact), false);
+      assert.equal(driverHipass({ ...selected, mode: '동승' }, contact), undefined);
+      for (const [profile, expected] of [[contact, true], [{ vehicle }, false], [null, false],
+        [{ ...contact, vehicle: '다른 EV' }, false], [{ ...contact, hipassRegistered: false }, false]]) {
+        const profileHipass = driverHipass(selected, profile);
+        assert.equal(profileHipass, expected);
+        const saved = tripSchema.parse({ ...trip, riders: [{ ...selected, profileHipass }] });
+        assert.equal(summarize(saved).rows[0].toll, expected ? 11960 : 16400);
+      }
+    }
+  }
+});
+
+test('직접 입력한 친환경차를 인식하고 하이브리드와 내연기관, 경차에 할인 중복 적용을 막는다', () => {
+  for (const [model, energy] of [['넥쏘', '수소'], ['QA EV', '전기'], ['수소차', '수소'], ['테슬라', '전기']]) {
+    assert.equal(profileEcoFuel(model), energy);
+    assert.equal(transportChange(rider('a'), '자차', model, () => ({ rate: 0, source: '' })).fuel, energy);
+  }
+  const plugIn = catalog.find(v => v.electric);
+  for (const vehicle of ['', '경유', '니로 HEV', '차량 PHEV', '전기 하이브리드', vehicleValue(plugIn, plugIn.year)]) {
+    assert.equal(profileHipassValue({ vehicle, hipassRegistered: true }), false);
+  }
+  const vehicle = '기아 레이 EV';
+  assert.equal(driverHipass({ ...car, model: vehicle }, { vehicle, hipassRegistered: true }), undefined);
+});
+
+test('여행별 변경과 0원 실납부액은 회원 설정보다 우선하고 이전 확정 금액은 유지한다', () => {
+  for (const profileHipass of [true, false]) {
+    for (const noEcoDiscount of [true, false]) {
+      const saved = tripSchema.parse({ ...trip, riders: [{ ...car, profileHipass, noEcoDiscount }] });
+      assert.equal(summarize(saved).rows[0].toll, noEcoDiscount ? 16400 : 11960);
+      assert.equal(drivingCosts({ ...saved.riders[0], tollOverride: 0 }, plan).toll, 0);
+    }
+  }
+  assert.equal(summarize(tripSchema.parse(trip)).rows[0].toll, 11960);
+});
 
 test('공단 인증, 연비 묶음, 등록 차량 불러오기에서 같은 통행료 차종을 선택한다', () => {
   for (const [family, fuel, expected] of [

@@ -22,6 +22,22 @@ const driver = (id, prices) => {
 };
 const road = { outboundMeters: 8917, returnMeters: 8092, originTag: 'a'.repeat(64), calculatedAt: new Date().toISOString() };
 
+test('하이패스 이전은 변경되지 않은 예시 테슬라만 등록하고 방문자 차량과 기존 회원은 미등록으로 둔다', t => {
+  const migration = readFileSync(new URL('../migrations/0004_hipass.sql', import.meta.url), 'utf8');
+  const id = 'demo-member-b';
+  for (const vehicle of [demoVehicles[id], '방문자의 다른 전기차']) {
+    const db = new DatabaseSync(':memory:');
+    t.after(() => db.close());
+    db.exec('CREATE TABLE MemberContact (memberId TEXT PRIMARY KEY, vehicle TEXT, version INTEGER)');
+    db.prepare('INSERT INTO MemberContact VALUES (?, ?, 1), (?, ?, 4)').run(id, vehicle, 'other', demoVehicles[id]);
+    db.exec(migration);
+    const read = db.prepare('SELECT hipassRegistered, version FROM MemberContact WHERE memberId = ?');
+    const enrolled = Number(vehicle === demoVehicles[id]);
+    assert.deepEqual({ ...read.get(id) }, { hipassRegistered: enrolled, version: 1 + enrolled });
+    assert.deepEqual({ ...read.get('other') }, { hipassRegistered: 0, version: 4 });
+  }
+});
+
 test('차량 이전은 가상 회원의 빈 칸에만 초기 차량을 채우고 기존 입력과 버전을 보존한다', t => {
   const migration = readFileSync(new URL('../migrations/0003_example_vehicles.sql', import.meta.url), 'utf8');
   const db = new DatabaseSync(':memory:');

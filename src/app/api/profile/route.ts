@@ -11,6 +11,7 @@ import { hashPin, verifyPin } from '@/lib/member-pin';
 import { nickname, nicknameTaken } from '@/lib/nickname';
 import { prisma } from '@/lib/prisma';
 import { profile } from '@/lib/trip';
+import { profileHipassValue } from '@/lib/vehicles';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ const fail = (error: string, status = 400) => privateJson({ error }, status);
 const retry = () => fail('정보가 변경되었습니다. 다시 불러온 뒤 수정해주세요.', 409);
 const duplicate = () => fail('이미 사용 중인 닉네임입니다.', 409);
 const wrongPin = () => fail('로그인 정보를 확인하거나 총무에게 임시 PIN을 요청해주세요.', 401);
-const empty = { realName: '', phone: '', address: '', region: '', vehicle: '', bank: '', account: '', holder: '', version: 0 };
+const empty = { realName: '', phone: '', address: '', region: '', vehicle: '', hipassRegistered: false, bank: '', account: '', holder: '', version: 0 };
 
 export async function GET(req: NextRequest) {
   const me = identity(req);
@@ -109,6 +110,7 @@ export async function POST(req: NextRequest) {
       if (cmd.action === 'login') return await login(req, cmd.memberId, cmd.pin, cmd.newPin);
       if (!allowAttempt('registration', 30, 60_000)) return tooMany();
       const { action, pin, nickname: name, ...contact } = cmd;
+      contact.hipassRegistered = profileHipassValue(contact);
       const pinHash = await hashPin(pin);
       const member = await prisma.$transaction(async tx => {
         if (await nicknameTaken(tx, name)) return null;
@@ -167,9 +169,11 @@ export async function POST(req: NextRequest) {
     const { action, nickname: name, version, expectedMemberId, ...contact } = cmd;
     const result = await prisma.$transaction(async tx => {
       const row = await tx.member.findFirst({
-        where: { id: me.id, isActive: true, role: me.role }, select: { id: true, contact: { select: { version: true } } },
+        where: { id: me.id, isActive: true, role: me.role },
+        select: { id: true, contact: { select: { version: true, vehicle: true, hipassRegistered: true } } },
       });
       if (!row || (row.contact?.version ?? 0) !== version || identity(req)?.id !== me.id) return 'conflict';
+      contact.hipassRegistered = profileHipassValue(contact, row.contact);
       if (await nicknameTaken(tx, name, me.id)) return 'duplicate';
       await tx.member.update({
         where: { id: me.id },

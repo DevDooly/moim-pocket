@@ -46,6 +46,7 @@ export const profile = z.object({
   memberId: id,
   realName: z.string().trim().max(40).optional(),
   vehicle: vehicleName.optional(),
+  hipassRegistered: z.boolean().optional(),
   address: z.string().trim().max(250),
   region: short,
   phone: z
@@ -89,6 +90,8 @@ export const tripSchema = z.object({
         // Actual round-trip payment, including a possible exemption (0).
         // Omit to follow the map estimate, including after recalculation.
         tollOverride: tollAmount.optional(),
+        // Capture the matching vehicle's registration separately from the trip override.
+        profileHipass: z.boolean().optional(),
         noEcoDiscount: z.boolean().optional(),
         efficiency: z.number().min(0).max(200),
         tier: z.number().int().min(0).max(4),
@@ -157,9 +160,14 @@ export function tollPlan(event: { startAt: string | Date; endAt?: string | Date 
   return { outbound: day(event.startAt), returning: day(event.endAt || event.startAt) };
 }
 
+export function ecoDiscountEnabled(r: Rider) {
+  // Older confirmed trips predate the profile setting and assumed registration.
+  return r.noEcoDiscount === undefined ? (r.profileHipass ?? true) : !r.noEcoDiscount;
+}
+
 export function tollEstimate(r: Rider, plan?: TollPlan) {
   const { road } = r;
-  const eco = road?.tollClass === 'eco' && !r.noEcoDiscount;
+  const eco = road?.tollClass === 'eco' && ecoDiscountEnabled(r);
   function leg(fare?: number | null, highway?: number | null, day?: TollPlan['outbound']) {
     const percent = eco ? day?.percent ?? 0 : 0;
     const unknown = !!(fare && percent && (highway == null || highway > fare));

@@ -193,6 +193,7 @@ model MemberContact {
   member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
   realName String @default("")
   vehicle String @default("")
+  hipassRegistered Boolean @default(false)
   address String
   phone String
   bank String

@@ -43,7 +43,7 @@ function client(origin) {
           return undefined;
         return value;
       }) : raw;
-      assert(!/"(?:realName|contact|phone|address|account|holder|vehicle)"\s*:/.test(visible),
+      assert(!/"(?:realName|contact|phone|address|account|holder|vehicle|hipassRegistered)"\s*:/.test(visible),
         action + ' exposed private fields');
     }
     return data;
@@ -71,12 +71,12 @@ async function main() {
   const initial = {
     nickname: 'qa-' + suffix, realName: 'Test ' + suffix, phone: '010-0000-0001',
     address: 'Test address ' + suffix, region: '', bank: 'KB국민은행',
-    account: '000-000-00001', holder: 'Test One', vehicle: '',
+    account: '000-000-00001', holder: 'Test One', vehicle: '테슬라 2025년식 Model Y Premium RWD [KEA:441157719]', hipassRegistered: true,
   };
   const edited = {
     nickname: 'edited-' + suffix, realName: 'Edited ' + suffix, phone: '010-0000-0002',
     address: 'Updated address ' + suffix, region: '서울', bank: 'NH농협은행',
-    account: '000-000-00002', holder: 'Test Two', vehicle: 'Test vehicle ' + suffix,
+    account: '000-000-00002', holder: 'Test Two', vehicle: '넥쏘', hipassRegistered: false,
   };
   let pin;
   do pin = String(randomInt(100000, 1000000)); while ([GROUP_PIN, ADMIN_PIN].includes(pin));
@@ -134,6 +134,15 @@ async function main() {
   await admin.get(read, 403);
   await admin.post(endpoint, { ...update, ...initial, expectedNickname: edited.nickname, version: version + 1 }, 403);
   checkProfile(await user.get('profile'), id, edited, version + 1);
+  const enrolled = { ...edited, hipassRegistered: true };
+  await user.post('profile', { action: 'update', expectedMemberId: id, version: version + 1, ...enrolled });
+  checkProfile(await user.get('profile'), id, enrolled, version + 2);
+  const { hipassRegistered, ...legacy } = edited;
+  await user.post('profile', { action: 'update', expectedMemberId: id, version: version + 2, ...legacy });
+  checkProfile(await user.get('profile'), id, enrolled, version + 3);
+  await user.post('profile', { action: 'update', expectedMemberId: id, version: version + 3, ...enrolled, vehicle: '하이브리드' });
+  checkProfile(await user.get('profile'), id, { ...edited, vehicle: '하이브리드' }, version + 4);
+  console.log('PASS private EV and hydrogen registration, legacy profile edits and hybrid exclusion');
   for (const session of [user, admin]) await session.auth('logout_all');
   console.log('PASS stale edit rejection, unchanged PIN and role, denied access in ordinary mode');
 }

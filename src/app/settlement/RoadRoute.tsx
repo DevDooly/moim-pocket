@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Route, X } from 'lucide-react';
-import { MAX_WAYPOINTS, roadKm, roadToll, tollAmount, tollEstimate, type Rider, type TollPlan } from '@/lib/trip';
+import { MAX_WAYPOINTS, ecoDiscountEnabled, roadKm, roadToll, tollAmount, tollEstimate, type Rider, type TollPlan } from '@/lib/trip';
 import { RouteAddressSearch } from '@/components/HomeAddress';
 
 export type RoadRouteProps = {
@@ -34,6 +34,7 @@ function Discount({ r, plan, name, change, locked }: Pick<RoadRouteProps, 'r' | 
   const label = r.fuel === '수소' ? '수소차' : '전기차';
   const rate = (d: TollPlan['outbound']) => d.date.slice(0, 4) + '년 ' + d.percent + '%';
   const available = outbound.percent > 0 || returning.percent > 0;
+  const enabled = ecoDiscountEnabled(r);
   const estimate = tollEstimate(r, plan);
   const full = roadToll(road);
   const eligible = road.outboundExpressway == null || road.returnExpressway == null
@@ -46,22 +47,30 @@ function Discount({ r, plan, name, change, locked }: Pick<RoadRouteProps, 'r' | 
         {!!estimate.saving && <strong>예상 할인 {won(estimate.saving)}</strong>}
       </div>
       {available && !locked && (
-        <label>
-          <input type="checkbox" checked={!r.noEcoDiscount}
-            aria-label={name + ' ' + label + ' 하이패스 할인 적용'}
-            onChange={e => change({ noEcoDiscount: e.target.checked ? undefined : true })} />
-          {label} 하이패스 할인 적용
-        </label>
+        <>
+          <label>
+            <input type="checkbox" checked={enabled}
+              aria-label={name + ' ' + label + ' 하이패스 할인 적용'}
+              onChange={e => change({ noEcoDiscount: e.target.checked === (r.profileHipass ?? true) ? undefined : !e.target.checked })} />
+            {label} 하이패스 할인 적용
+          </label>
+          {r.profileHipass !== undefined && <p>
+            {r.profileHipass ? '회원 정보에 할인 등록됨' : '이 차량의 할인 등록 정보 없음'}
+            {r.noEcoDiscount !== undefined ? <> · 이번 여행만 변경
+              <button type="button" className="ml-2 text-xs" onClick={() => change({ noEcoDiscount: undefined })}>회원 설정으로 복원</button>
+            </> : ' · 체크를 바꾸면 이번 여행에만 반영됩니다.'}
+          </p>}
+        </>
       )}
       {!available ? <p>여행일에 적용할 할인율이 없어 일반 요금으로 계산합니다.</p>
-        : r.noEcoDiscount ? <p>일반 요금을 적용했습니다.</p>
+        : !enabled ? <p>일반 요금을 적용했습니다.</p>
         : <>
             {full != null && eligible != null && full > 0 && (
-              <p>{eligible ? '할인 전 ' + won(full) + ' 중 고속도로 ' + won(eligible) + '에만 적용됩니다.'
+              <p>{eligible === full ? '왕복 고속도로 요금 ' + won(full) + ' 전체가 할인 대상입니다.'
+                : eligible ? '할인 전 ' + won(full) + ' 중 고속도로 ' + won(eligible) + '에만 적용됩니다.'
                 : '이 경로에는 할인 대상 고속도로 요금이 없습니다.'}</p>
             )}
             {estimate.unknown && <p role="status" className="toll-warning">고속도로 요금을 구분하지 못한 구간은 할인 전 금액입니다. 실제 납부액을 확인하세요.</p>}
-            {!locked && <p>할인 등록된 하이패스를 사용하지 않았다면 체크를 해제하세요.</p>}
           </>}
     </div>
   );

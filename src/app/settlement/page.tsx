@@ -24,7 +24,7 @@ import {
   refreshOrigins,
   withRoad,
 } from '@/lib/trip';
-import { vehicleTollClass } from '@/lib/vehicles';
+import { driverHipass, vehicleTollClass } from '@/lib/vehicles';
 import { useRoadLookup } from './useRoadLookup';
 import { Directory, Planner } from './Directory';
 import { Travel } from './Travel';
@@ -48,9 +48,21 @@ async function request(url: string, data?: unknown) {
   return body;
 }
 
+function refreshDrivers(trip: Trip, people: Person[]): Trip {
+  if (trip.locked) return trip;
+  const riders = refreshOrigins(trip, people).riders.map(r => {
+    const person = people.find(p => p.id === r.memberId);
+    if (person?.deleted || r.mode !== '자차') return r;
+    // Refresh an older quote obtained before toll classes were available.
+    const driver = r.road && (r.road.tollClass ?? 'standard') !== vehicleTollClass(r) ? clearRoad(r) : r;
+    return { ...driver, profileHipass: driverHipass(driver, person?.contact) };
+  });
+  return { ...trip, riders };
+}
+
 function draft(event: TravelEvent, people: Person[]): Trip {
   const trip: Trip = event.settlement
-    ? refreshOrigins(event.settlement.data, people)
+    ? event.settlement.data
     : {
         destination: eventDestination(event),
         mode: 'fund',
@@ -62,12 +74,7 @@ function draft(event: TravelEvent, people: Person[]): Trip {
         paid: [],
       };
   if (trip.locked) return trip;
-  // An older draft may still have a regular car quote for a light car or EV.
-  // Refresh that route once. Never reprice a confirmed or anonymized payment.
-  const riders = trip.riders.map(r => r.road && r.mode === '자차' &&
-    (r.road.tollClass ?? 'standard') !== vehicleTollClass(r) &&
-    !people.find(p => p.id === r.memberId)?.deleted ? clearRoad(r) : r);
-  return { ...trip, riders, tollPlan: tollPlan(event) };
+  return { ...refreshDrivers(trip, people), tollPlan: tollPlan(event) };
 }
 
 export default function Page() {
@@ -167,8 +174,12 @@ function Workspace() {
       if (pending || disposed) return;
       pending = true;
       try {
-        const latest: TravelEvent[] = (await request(api + '?view=schedule')).events;
-        if (disposed || (latest.length === events.length &&
+        const { events: latest, contactVersions }: { events: TravelEvent[], contactVersions?: Record<string, number> } =
+          await request(api + '?view=schedule');
+        // Leave the contact editor's version intact while its form is open.
+        const profilesChanged = tab !== 2 && contactVersions && people.some(p => !p.deleted &&
+          (p.contact?.version ?? 0) !== (contactVersions[p.id] ?? 0));
+        if (disposed || (!profilesChanged && latest.length === events.length &&
           latest.every((row, i) => scheduleKey(row) === scheduleKey(events[i])))) return;
         const data: { events: TravelEvent[]; people: Participant[] } = await request(api);
         if (disposed) return;
@@ -189,6 +200,10 @@ function Workspace() {
           if (!selected && tab === 0) setTab(1);
           setMessage(updated ? '변경된 일정과 정산을 반영했어요.' : '최신 일정 목록을 불러왔어요.');
           setError('');
+        } else if (profilesChanged) {
+          setPeople(data.people);
+          setTrip(t => t && refreshDrivers(t, data.people));
+          setMessage('변경된 회원 정보를 반영했어요.');
         }
       } catch {
         // Explicit saves still validate the version if a background check fails.
@@ -204,7 +219,7 @@ function Workspace() {
       window.removeEventListener('focus', sync);
       channel?.close();
     };
-  }, [busy, loaded, events, id, dirty, tab]);
+  }, [busy, loaded, events, people, id, dirty, tab]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -271,11 +286,13 @@ function Workspace() {
     const changedClass = (patch.model !== undefined || patch.fuel !== undefined) &&
       vehicleTollClass(r) !== vehicleTollClass({ ...r, ...patch });
     if (patch.mode || patch.waypoints || changedClass) routes.reset(r.memberId);
-    const update = (x: Rider) => ({
-      ...(patch.waypoints || changedClass ? routeChanged(x) : x),
-      ...(patch.model !== undefined && patch.model !== x.model && { noEcoDiscount: undefined }),
-      ...patch,
-    });
+    const person = people.find(p => p.id === r.memberId);
+    const update = (x: Rider) => {
+      const next = { ...(patch.waypoints || changedClass ? routeChanged(x) : x), ...patch };
+      if (changedClass || next.model !== x.model) delete next.noEcoDiscount;
+      if (!person?.deleted) next.profileHipass = driverHipass(next, person?.contact);
+      return next;
+    };
     // Another driver's lookup can finish while this driver is being edited.
     change((t) => ({ riders: t.riders.map((x) => (x.memberId === r.memberId ? update(x) : x)) }));
     if (!deleted.has(r.memberId) && (patch.mode === '자차' || recalculate || changedClass))
@@ -307,7 +324,7 @@ function Workspace() {
       riders: trip?.riders.map((r) =>
         r.mode === '자차' || deleted.has(r.memberId)
           ? r
-          : { ...r, waypoints: undefined, road: undefined, km: 0, manualKm: false, tollOverride: undefined, noEcoDiscount: undefined },
+          : { ...r, waypoints: undefined, road: undefined, km: 0, manualKm: false, tollOverride: undefined, profileHipass: undefined, noEcoDiscount: undefined },
       ),
     });
     if (!parsed.success) {
@@ -390,7 +407,7 @@ function Workspace() {
                   );
                   setPeople(updated);
                   routes.reset(contact.memberId);
-                  if (trip) setTrip(refreshOrigins(trip, updated));
+                  if (trip) setTrip(refreshDrivers(trip, updated));
                   setMessage('회원 정보를 저장했습니다.');
                 })
               }
